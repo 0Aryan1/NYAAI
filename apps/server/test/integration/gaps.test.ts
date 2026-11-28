@@ -44,13 +44,7 @@ async function stackUp(): Promise<boolean> {
   const c = new pg.Client({ connectionString: process.env.DATABASE_URL_MIGRATE, connectionTimeoutMillis: 1500 });
   try {
     await c.connect();
-    return (
-      (
-        await c.query(
-          "select to_regclass('public.library_gaps') is not null and exists (select 1 from colleges where is_global) as ok",
-        )
-      ).rows[0]?.ok === true
-    );
+    return (await c.query("select to_regclass('public.library_gaps') is not null as ok")).rows[0]?.ok === true;
   } catch {
     return false;
   } finally {

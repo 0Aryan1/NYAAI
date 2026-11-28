@@ -22,7 +22,7 @@ import { runResearch } from '../../src/services/research/index.ts';
 import JSZip from 'jszip';
 import { extractText } from 'unpdf';
 import { toVector } from '../../src/services/voyage/index.ts';
-import { csrfFrom, fakeVector, fakeVoyage } from '../helpers.ts';
+import { csrfFrom, fakeVector, fakeVoyage, sharedLibraryId } from '../helpers.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 try {
@@ -116,7 +116,7 @@ describe.skipIf(!up)('quick Research (integration)', () => {
       ]);
       await owner.query('insert into invite_allowlist (college_id, email) values ($1, $2)', [college, email]);
     }
-    const g = (await owner.query('select id from colleges where is_global')).rows[0].id;
+    const g = await sharedLibraryId(owner);
     const act = `Otter ${w} Act`;
     await owner.query(
       `insert into sources (id, college_id, visibility, type, origin, title, act_name, content_hash, status) values ($1, $2, 'shared', 'act', 'india_code', $3, $3, $4, 'live')`,

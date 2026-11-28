@@ -17,7 +17,7 @@ import { parseConfig } from '../../src/config.ts';
 import { search } from '../../src/services/search/index.ts';
 import { noUsage } from '../../src/services/usage/index.ts';
 import { toVector, type Voyage } from '../../src/services/voyage/index.ts';
-import { csrfFrom, fakeVector, fakeVoyage } from '../helpers.ts';
+import { csrfFrom, fakeVector, fakeVoyage, sharedLibraryId } from '../helpers.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 try {
@@ -33,13 +33,7 @@ async function stackUp(): Promise<boolean> {
   const c = new pg.Client({ connectionString: process.env.DATABASE_URL_MIGRATE, connectionTimeoutMillis: 1500 });
   try {
     await c.connect();
-    return (
-      (
-        await c.query(
-          "select to_regclass('public.concept_links') is not null and exists (select 1 from colleges where is_global) as ok",
-        )
-      ).rows[0]?.ok === true
-    );
+    return (await c.query("select to_regclass('public.concept_links') is not null as ok")).rows[0]?.ok === true;
   } catch {
     return false;
   } finally {
@@ -92,14 +86,14 @@ describe.skipIf(!up)('search service (integration)', () => {
       ids[key] = r.rows[0]!.id;
     };
     const act = {
-      college_id: null,
+      college_id: null as string | null,
       visibility: 'shared',
       source_id: sourceAct,
       act_name: `Zebra Test Act ${tag}`,
       source_type: 'act',
       status: 'live',
     };
-    const globalId = (await owner.query('select id from colleges where is_global')).rows[0].id;
+    const globalId = await sharedLibraryId(owner);
     act.college_id = globalId;
     await chunk('parent', {
       ...act,

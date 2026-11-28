@@ -12,7 +12,7 @@ import { Redis } from 'ioredis';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../../src/app.ts';
 import { parseConfig } from '../../src/config.ts';
-import { csrfFrom } from '../helpers.ts';
+import { csrfFrom, sharedLibraryId } from '../helpers.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 try {
@@ -74,7 +74,7 @@ describe.skipIf(!up)('library editor review (integration)', () => {
         role,
       ]);
     }
-    const g = (await owner.query('select id from colleges where is_global')).rows[0].id;
+    const g = await sharedLibraryId(owner);
     await owner.query(
       `insert into sources (id, college_id, visibility, type, origin, title, court, decided_on, url, content_hash, status)
        values ($1, $2, 'shared', 'judgment', 'indian_kanoon', $3, 'Supreme Court of India', '1999-01-01', 'https://indiankanoon.org/doc/1/', $4, 'provisional')`,

@@ -29,7 +29,7 @@ import { checkEditedLines } from '../../src/services/edit/check-lines.ts';
 import { withTenant } from '@nyaai/db';
 import type { Gateway, GatewayRequest } from '../../src/services/llm-gateway/index.ts';
 import { toVector } from '../../src/services/voyage/index.ts';
-import { csrfFrom, fakeVector, fakeVoyage } from '../helpers.ts';
+import { csrfFrom, fakeVector, fakeVoyage, sharedLibraryId } from '../helpers.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 try {
@@ -273,7 +273,7 @@ describe.skipIf(!up)('lecture build (integration, fake Claude)', () => {
       `b-${tag}@bt.test`,
     ]);
 
-    const g = (await owner.query('select id from colleges where is_global')).rows[0].id;
+    const g = await sharedLibraryId(owner);
     await owner.query(
       `insert into sources (id, college_id, visibility, type, origin, title, act_name, content_hash, status) values ($1, $2, 'shared', 'act', 'india_code', $3, $3, $4, 'live')`,
       [sourceId, g, act, `zb-${tag}`],

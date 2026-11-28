@@ -5,6 +5,16 @@
     "dev": { "cache": false, "persistent": true },
     "build": { "dependsOn": ["^build"], "outputs": ["dist/**"] },
     "typecheck": { "dependsOn": [] },
-    "test": { "dependsOn": [], "env": ["NODE_ENV"] }
+    "test": {
+      "dependsOn": [],
+      "env": ["NODE_ENV"],
+      "passThroughEnv": [
+        "DATABASE_URL",
+        "DATABASE_URL_WORKER",
+        "DATABASE_URL_LIBRARY",
+        "DATABASE_URL_MIGRATE",
+        "REDIS_URL"
+      ]
+    }
   }
 }

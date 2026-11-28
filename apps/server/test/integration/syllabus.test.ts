@@ -18,7 +18,7 @@ import { createApp } from '../../src/app.ts';
 import { parseConfig } from '../../src/config.ts';
 import { findCourseSources } from '../../src/services/course/sources.ts';
 import { toVector, type Voyage } from '../../src/services/voyage/index.ts';
-import { csrfFrom, fakeVector, fakeVoyage } from '../helpers.ts';
+import { csrfFrom, fakeVector, fakeVoyage, sharedLibraryId } from '../helpers.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 try {
@@ -96,7 +96,7 @@ describe.skipIf(!up)('a course from her syllabus, with sources found in the back
       `t-${tag}@sy.test`,
     ]);
     // One shared section the library holds for the first lecture; nothing for the second.
-    const g = (await owner.query('select id from colleges where is_global')).rows[0].id;
+    const g = await sharedLibraryId(owner);
     const act = `Pelican ${w} Act`;
     await owner.query(
       `insert into sources (id, college_id, visibility, type, origin, title, act_name, content_hash, status) values ($1, $2, 'shared', 'act', 'india_code', $3, $3, $4, 'live')`,

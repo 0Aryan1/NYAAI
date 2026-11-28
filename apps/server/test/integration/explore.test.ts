@@ -18,7 +18,7 @@ import { createApp } from '../../src/app.ts';
 import { parseConfig } from '../../src/config.ts';
 import { createFakeGateway } from '../../src/services/llm-gateway/fake.ts';
 import type { Gateway, GatewayRequest } from '../../src/services/llm-gateway/index.ts';
-import { csrfFrom, fakeVector, fakeVoyage } from '../helpers.ts';
+import { csrfFrom, fakeVector, fakeVoyage, sharedLibraryId } from '../helpers.ts';
 import { toVector, VoyageError, type Voyage } from '../../src/services/voyage/index.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -110,7 +110,7 @@ describe.skipIf(!up)('Explore (integration)', () => {
       college,
       `t-${tag}@ex.test`,
     ]);
-    const g = (await owner.query('select id from colleges where is_global')).rows[0].id;
+    const g = await sharedLibraryId(owner);
     await owner.query(
       `insert into sources (id, college_id, visibility, type, origin, title, act_name, content_hash, status) values ($1, $2, 'shared', 'act', 'india_code', $3, $3, $4, 'live')`,
       [actId, g, act, `ex-${tag}`],

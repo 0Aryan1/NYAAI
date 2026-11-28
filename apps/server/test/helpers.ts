@@ -1,8 +1,9 @@
 /**
  * Shared helpers for the server tests: a word-overlap fake of Voyage (no network, no cost), and the CSRF token from
- * a sign-in's cookies. The fake's embedding is the one the browser journeys use; its reranker scores a passage by
+ * a sign-in's cookies, and the shared library's college for integration tests. The fake's embedding is the one the browser journeys use; its reranker scores a passage by
  * the plain share of the question's words it holds, which the tests' expected orders are written against.
  */
+import type pg from 'pg';
 import type request from 'supertest';
 import { bagOfWordsVector, words } from '../src/services/voyage/fake.ts';
 import type { Voyage } from '../src/services/voyage/index.ts';
@@ -28,4 +29,17 @@ export function csrfFrom(res: request.Response): string {
   const cookie = ([] as string[]).concat(res.headers['set-cookie'] ?? []).find((c) => c.startsWith('nyaai_csrf='));
   if (!cookie) throw new Error('no CSRF cookie in the response');
   return decodeURIComponent(cookie.split(';')[0]!.slice('nyaai_csrf='.length));
+}
+
+/**
+ * The shared library's college (`is_global`), made if this database has none yet. Each integration test gets it this
+ * way, never by assuming another test or the dev seed made it first: on a fresh database (CI) the test files run in
+ * parallel and in no fixed order.
+ */
+export async function sharedLibraryId(owner: pg.Pool | pg.Client): Promise<string> {
+  await owner.query(
+    "insert into colleges (name, slug, is_global) values ('Shared library', 'global', true) on conflict do nothing",
+  );
+  const r = await owner.query<{ id: string }>('select id from colleges where is_global');
+  return r.rows[0]!.id;
 }
