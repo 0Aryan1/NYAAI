@@ -1,3 +1,7 @@
+/**
+ * A small actions menu ("More" on a row): a button that opens a list of items, closed by Escape or a click outside,
+ * with arrow-key movement.
+ */
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { cn } from '@/shared/lib/utils';
 

@@ -1,3 +1,9 @@
+/**
+ * The Express app, built from its dependencies (so tests build it with fakes): security headers, CORS, cookies and
+ * JSON limits, request ids and logging, then the routers under /api/v1 behind their gates (public health and sign-in;
+ * one signed-in gate with CSRF and rate limits for everything else; one editor gate for /library), and the error
+ * handler last.
+ */
 import { randomUUID } from 'node:crypto';
 import express from 'express';
 import helmet from 'helmet';

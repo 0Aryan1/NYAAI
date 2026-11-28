@@ -1,3 +1,9 @@
+/**
+ * The `ingest` queue (LLD §6): load a shared-library source (`ingest.source`), an Indian Kanoon judgment
+ * (`ingest.kanoon`), an editor's PDF upload (`ingest.judgment`), a teacher's note (`ingest.upload`), sources for a
+ * syllabus's lectures (`ingest.syllabus`) and a library-gap lookup (`ingest.lookup`). Each runs under its time limit,
+ * writes its job log and reports progress as live events.
+ */
 import type { Job } from 'bullmq';
 import type pg from 'pg';
 import type { Redis } from 'ioredis';

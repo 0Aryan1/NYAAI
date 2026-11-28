@@ -1,3 +1,7 @@
+/**
+ * Entry point of the API process: reads and checks the settings, opens the database pool, Redis and the queues, and
+ * starts the Express app (`app.ts`) with the real outside services. The worker is `main.worker.ts`.
+ */
 import { Queue } from 'bullmq';
 import { createPool } from '@nyaai/db';
 import { loadConfig, missingProviderKeys } from './config.ts';

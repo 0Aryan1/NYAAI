@@ -1,3 +1,4 @@
+/** One-tap choice as a row of chips (Home's length, level and style). */
 import { useId } from 'react';
 import { cn } from '@/shared/lib/utils';
 

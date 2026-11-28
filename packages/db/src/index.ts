@@ -1,3 +1,7 @@
+/**
+ * Database access for the server: a pool, and `withTenant`, which runs work in one transaction as one user so
+ * row-level security applies (LLD §3.7). Every teacher-data query goes through it.
+ */
 import pg from 'pg';
 
 export interface TenantIdentity {

@@ -1,3 +1,7 @@
+/**
+ * How NYAAI reads the law: Acts and judgments split by legal structure, references, courts, case names, coverage and
+ * course logic. Pure: no I/O.
+ */
 export * from './patterns.ts';
 export * from './clean.ts';
 export * from './statute.ts';

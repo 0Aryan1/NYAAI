@@ -1,3 +1,7 @@
+/**
+ * The Studio's source panel for one citation: the source, why it was chosen, its case status (read live), the checks
+ * the line passed, and the paragraph with the supporting words marked. The check rules are in `source-checks.ts`.
+ */
 import { useQuery } from '@tanstack/react-query';
 import { Check, ExternalLink, Minus, X } from 'lucide-react';
 import { api, queryKeys } from '@/shared/api/client';

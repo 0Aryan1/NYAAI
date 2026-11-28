@@ -1,3 +1,8 @@
+/**
+ * The `ops` queue: housekeeping and work done for a user without her waiting. `ops.delete_user_data` ("delete my
+ * data", as her), `ops.mapping_changed` (re-flag the lines that relied on a signed mapping row that changed),
+ * `ops.usage_rollup` and `ops.ping`. Jobs that change data write a job log.
+ */
 import type { Job } from 'bullmq';
 import type pg from 'pg';
 import type { Logger } from '../logger.ts';

@@ -1,3 +1,7 @@
+/**
+ * GET /health (public): is the API up, can it reach Postgres and Redis, and which pgvector it has. 200 when all is well,
+ * 503 "degraded" when one is down; each probe gives up after 2 s, so a hung dependency never hangs the check.
+ */
 import { Router } from 'express';
 import type pg from 'pg';
 import type { Redis } from 'ioredis';

@@ -1,3 +1,4 @@
+/** Radio cards: one choice from a few, each with a name and a line that says what it means. */
 import { useId, type ReactNode } from 'react';
 import { cn } from '@/shared/lib/utils';
 

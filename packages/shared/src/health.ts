@@ -1,3 +1,4 @@
+/** GET /health: the API's status and its dependencies'. */
 import { z } from 'zod';
 
 export const DependencyStatus = z.enum(['ok', 'down']);

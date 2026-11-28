@@ -1,3 +1,6 @@
+/**
+ * Light, dark or the system's choice, kept in this browser only (a per-viewer convenience; storage may be blocked).
+ */
 export type ThemeChoice = 'system' | 'light' | 'dark';
 const KEY = 'nyaai.theme';
 

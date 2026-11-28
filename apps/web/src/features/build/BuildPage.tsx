@@ -1,3 +1,8 @@
+/**
+ * The Build screen (BUILD-1, LLD §12.3): the lecture's real steps as the build reports them over live events, the
+ * parts written so far, and what to do if it failed. Opens the Studio when the lecture is ready; she may leave the page
+ * and the build carries on. The step logic is in `build-progress.ts`.
+ */
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';

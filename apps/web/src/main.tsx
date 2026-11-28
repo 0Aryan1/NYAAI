@@ -1,3 +1,7 @@
+/**
+ * Entry point of the web app: applies her theme before the first paint, then mounts the router inside the one query
+ * client.
+ */
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QueryClientProvider } from '@tanstack/react-query';

@@ -1,3 +1,6 @@
+/**
+ * The API contract shared by the web app and the server: every request and answer as a zod schema, and the error codes.
+ */
 export * from './errors.ts';
 export * from './health.ts';
 export * from './auth.ts';

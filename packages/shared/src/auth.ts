@@ -1,3 +1,4 @@
+/** Sign-in contract: roles, which sign-in paths the login page may show, the dev sign-in request. */
 import { z } from 'zod';
 
 export const Role = z.enum(['teacher', 'admin', 'library_editor']);

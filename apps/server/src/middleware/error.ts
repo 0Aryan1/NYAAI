@@ -1,3 +1,8 @@
+/**
+ * The last middleware: every error leaves the API in the one shared shape `{ error: { code, message, details,
+ * traceId } }`. `AppError` keeps its code and status, an invalid request is 400 with the issues, an outside service's
+ * failure is 503 "try again in a little while", anything else is logged and answered 500 with a plain message.
+ */
 import type { ErrorRequestHandler, RequestHandler } from 'express';
 import { ZodError } from 'zod';
 import type { ApiError } from '@nyaai/shared';

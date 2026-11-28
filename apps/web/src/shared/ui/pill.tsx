@@ -1,3 +1,4 @@
+/** A small label with a tone: the flag colours (yellow, grey, coverage), success, danger and neutral. */
 import type { HTMLAttributes, ReactNode } from 'react';
 import { cn } from '@/shared/lib/utils';
 

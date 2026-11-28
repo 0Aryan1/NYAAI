@@ -1,3 +1,6 @@
+/**
+ * A note's state in a list: "Reading…" while the worker reads it, "Could not read" if it failed, else its sections.
+ */
 import type { TeacherNote } from '@nyaai/shared';
 import { Pill } from '@/shared/ui/pill';
 import { busy } from './useNotes';
