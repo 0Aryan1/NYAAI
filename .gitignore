@@ -1,7 +1,12 @@
 node_modules/
 dist/
 .turbo/
-coverage/
+# Test-coverage reports (generated), at the root of each app or package only: a bare "coverage/" also hid the
+# real source folder apps/server/src/services/coverage.
+/coverage/
+/apps/*/coverage/
+/packages/*/coverage/
+/eval/coverage/
 *.log
 .DS_Store
 .env
