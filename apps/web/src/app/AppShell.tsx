@@ -19,6 +19,7 @@ import {
   Compass,
   Tags,
   BookText,
+  Gavel,
   SearchX,
   FileSearch,
   Scale,
@@ -47,7 +48,8 @@ const NAV: NavItem[] = [
   { to: '/research', label: 'Research', icon: FileSearch, roles: ['teacher'] },
   { to: '/courses', label: 'Courses', icon: GraduationCap, roles: ['teacher'] },
   { to: '/notes', label: 'My notes', icon: NotebookPen, roles: ['teacher'] },
-  { to: '/library', label: 'Library', icon: Library, roles: ['library_editor'] },
+  { to: '/library', label: 'Library home', icon: Library, roles: ['library_editor'] },
+  { to: '/library/judgments', label: 'Judgments', icon: Gavel, roles: ['library_editor'] },
   { to: '/library/law-texts', label: 'Law texts', icon: BookText, roles: ['library_editor'] },
   { to: '/library/topics', label: 'Topics', icon: Tags, roles: ['library_editor'] },
   { to: '/library/gaps', label: 'Gaps', icon: SearchX, roles: ['library_editor'] },
@@ -74,7 +76,7 @@ const initials = (name = '') =>
  * Full-bleed screens manage their own padding and scrolling: the Studio, and the judgment and law-text reviews (two
  * panes that scroll apart). The other library screens (Topics, Gaps, Reports) are ordinary pages that scroll.
  */
-export const FULL_BLEED = /^\/lectures\/[^/]+$|^\/library\/?$|^\/library\/law-texts\/?$/;
+export const FULL_BLEED = /^\/lectures\/[^/]+$|^\/library\/(judgments|law-texts)\/?$/;
 
 export function AppShell() {
   const me = useQuery({ queryKey: queryKeys.me, queryFn: api.me });

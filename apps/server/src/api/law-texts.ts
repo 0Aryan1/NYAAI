@@ -11,6 +11,7 @@
  *   POST /library/sources/:id/finish       finish again a source left in "processing" (202)
  *   GET  /library/india-code?q=            central Acts on India Code, and whether the library holds each
  *   POST /library/law-texts/india-code     load the Act she chose from India Code (202 + the new source)
+ *   GET  /library/overview                 what is waiting on each desk (the library home)
  * "Paste a link" uses POST /library/sources (api/library.ts).
  */
 import express from 'express';
@@ -24,6 +25,7 @@ import {
   JobStarted,
   LawText,
   LawTextList,
+  LibraryOverview,
   RetireSource,
 } from '@nyaai/shared';
 import type { IndiaCode } from '../services/india-code/index.ts';
@@ -33,6 +35,7 @@ import { requireRole } from '../middleware/auth.ts';
 import { enqueueOrUndo } from '../jobs/enqueue.ts';
 import { INGEST_JOB_OPTIONS, type IngestJobData } from '../jobs/queues.ts';
 import { restoreSource, retireSource } from '../services/review/index.ts';
+import { libraryOverview } from '../services/review/overview.ts';
 import {
   addFromIndiaCode,
   approveLawText,
@@ -55,6 +58,7 @@ export function lawTextsRouter(ingestQueue: Queue<IngestJobData> | undefined, in
       '/library/sources/:id/retire',
       '/library/sources/:id/restore',
       '/library/sources/:id/finish',
+      '/library/overview',
     ],
     requireRole('library_editor'),
   );
@@ -105,6 +109,10 @@ export function lawTextsRouter(ingestQueue: Queue<IngestJobData> | undefined, in
       req.log,
     );
     res.status(202).json(JobStarted.parse({ jobId: job.id }));
+  });
+
+  r.get('/library/overview', async (req, res) => {
+    res.json(LibraryOverview.parse(await req.db!((c) => libraryOverview(c))));
   });
 
   r.get('/library/law-texts', async (req, res) => {

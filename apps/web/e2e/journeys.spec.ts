@@ -320,6 +320,10 @@ test.describe.serial('teacher journeys', () => {
     await page.goto('/login');
     await page.getByRole('button', { name: 'Library editor' }).click();
     await expect(page).toHaveURL(/\/library/);
+    // LIB-1: her home lists what waits on each desk.
+    await expect(page.getByRole('heading', { name: 'Library', level: 1 })).toBeVisible();
+    await expect(page.getByRole('link', { name: /Wrong-fact reports/ })).toBeVisible();
+    await axe(page, 'Library: home');
     await page.goto('/library/reports');
     await axe(page, 'Library: reports');
     const card = page.getByRole('listitem').filter({ hasText: 'I think the Act says may, not must.' });
@@ -364,7 +368,7 @@ test.describe.serial('teacher journeys', () => {
     }
     await axe(page, 'Library: law texts');
     // Adding a law text: the panel opens with India Code search and a pasted link (nothing is loaded here).
-    await page.getByRole('button', { name: 'Add' }).click();
+    await page.getByRole('navigation', { name: 'Law texts' }).getByRole('button', { name: 'Add', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Add a law text' })).toBeVisible();
     await page.getByRole('tab', { name: 'Paste a link' }).click();
     await expect(page.getByLabel(/Link to the official copy/)).toBeVisible();

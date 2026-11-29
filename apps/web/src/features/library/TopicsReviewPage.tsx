@@ -159,7 +159,7 @@ function CasesToConfirm() {
                           : ''}
                       </span>
                       <Link
-                        to={`/library?judgment=${c.sourceId}`}
+                        to={`/library/judgments?judgment=${c.sourceId}`}
                         className="ml-2 inline-flex items-center gap-1 text-xs text-accent hover:underline"
                       >
                         Read it <ExternalLink className="size-3" aria-hidden />

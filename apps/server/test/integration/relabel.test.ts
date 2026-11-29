@@ -125,32 +125,33 @@ describe.skipIf(!up)('relabelSource (integration)', () => {
   it('finishes a judgment when the labeller fails: paragraphs "not sure", searchable, not left loading', async () => {
     const stuck = randomUUID();
     const globalId = await sharedLibraryId(owner);
-    await owner.query(
-      `insert into sources (id, college_id, visibility, type, origin, title, court, decided_on, content_hash, status)
-       values ($1, $2, 'shared', 'judgment', 'indian_kanoon', $3, 'Supreme Court of India', '1978-01-25', $4, 'processing')`,
-      [stuck, globalId, `Labeller Down v. Union ${tag}`, `rl-down-${stuck}`],
-    );
-    for (let i = 1; i <= 2; i++)
+    // Everything it writes is inside try/finally, so a failure half-way leaves nothing in the library.
+    try {
       await owner.query(
-        `insert into chunks (college_id, visibility, source_id, source_type, status, seq, kind, para_no, para_no_source,
+        `insert into sources (id, college_id, visibility, type, origin, title, court, decided_on, content_hash, status)
+       values ($1, $2, 'shared', 'judgment', 'indian_kanoon', $3, 'Supreme Court of India', '1978-01-25', $4, 'processing')`,
+        [stuck, globalId, `Labeller Down v. Union ${tag}`, `rl-down-${stuck}`],
+      );
+      for (let i = 1; i <= 2; i++)
+        await owner.query(
+          `insert into chunks (college_id, visibility, source_id, source_type, status, seq, kind, para_no, para_no_source,
                              opinion, court, decided_on, header, text, content_hash)
          values ($1, 'shared', $2, 'judgment', 'processing', $3::int, 'paragraph', $3::text, 'court', 'majority', 'Supreme Court of India',
                  '1978-01-25', $4, $5, $6)`,
-        [
-          globalId,
-          stuck,
-          String(i),
-          `Labeller Down › para ${i}`,
-          `Paragraph ${i} of the case.`,
-          `rl-down-${stuck}-${i}`,
-        ],
-      );
-    const down: Gateway = {
-      run: async () => {
-        throw new Error('credit balance is too low');
-      },
-    };
-    try {
+          [
+            globalId,
+            stuck,
+            String(i),
+            `Labeller Down › para ${i}`,
+            `Paragraph ${i} of the case.`,
+            `rl-down-${stuck}-${i}`,
+          ],
+        );
+      const down: Gateway = {
+        run: async () => {
+          throw new Error('credit balance is too low');
+        },
+      };
       const r = await finishSource(stuck, {
         library,
         voyage: fakeVoyage,

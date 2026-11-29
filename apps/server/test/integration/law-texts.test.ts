@@ -211,6 +211,13 @@ describe.skipIf(!up)('library editor: law texts (integration)', () => {
       '2: s. 2 Rule 2',
       '5: s. 5 Rule 5',
     ]);
+    // The library home counts this desk the same way: a text with missing sections, and a source still loading.
+    const home = (await ed.agent.get('/api/v1/library/overview').expect(200)).body;
+    expect(home.lawTexts.withMissingSections).toBeGreaterThanOrEqual(1);
+    expect(home.lawTexts.toCheck).toBeGreaterThanOrEqual(2);
+    expect(home.stillLoading).toBeGreaterThanOrEqual(1);
+    expect(home.topics.empty + home.topics.partial + home.topics.covered).toBeGreaterThanOrEqual(0);
+    await t.agent.get('/api/v1/library/overview').expect(403);
     // The gap that loaded it links to it.
     const gaps = (await ed.agent.get('/api/v1/library/gaps?state=all').expect(200)).body.gaps;
     expect(gaps.find((x: { id: string }) => x.id === gap).loadedSources).toEqual([

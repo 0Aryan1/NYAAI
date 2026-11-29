@@ -537,6 +537,17 @@ export const TopicCoverage = z.object({
 export type TopicCoverage = z.infer<typeof TopicCoverage>;
 export type TopicCoverageItem = TopicCoverage['topics'][number];
 
+/**
+ * How well a topic is covered. Empty: nothing teaches it. Partial: the Act's words, or cases not yet confirmed by an
+ * expert, but not both. Covered: at least one key section and at least one confirmed leading case, so a lecture or a
+ * research run has both the law and the leading authority (confirmed cases are the must-cover ones).
+ */
+export type TopicRating = 'empty' | 'partial' | 'covered';
+export function topicRating(t: Pick<TopicCoverageItem, 'keySections' | 'leadingCases'>): TopicRating {
+  if (!t.keySections.length && !t.leadingCases.length) return 'empty';
+  return t.keySections.length > 0 && t.leadingCases.some((c) => c.confirmed) ? 'covered' : 'partial';
+}
+
 /** POST /library/concepts (a new topic) · PATCH /library/concepts/:id (rename, subject, other names). */
 export const SaveConcept = z.object({
   name: z.string().trim().min(2).max(120),
@@ -553,3 +564,21 @@ export const AddKeySection = z.object({
   section: z.string().trim().min(1).max(12),
 });
 export type AddKeySection = z.infer<typeof AddKeySection>;
+
+/** GET /library/overview: what is waiting for the library team, one count per desk (LIB-1 "one queue"). */
+export const LibraryOverview = z.object({
+  judgments: z.object({ toCheck: z.number().int(), total: z.number().int() }),
+  lawTexts: z.object({
+    toCheck: z.number().int(),
+    /** Law texts missing section numbers between 1 and their last. */
+    withMissingSections: z.number().int(),
+    total: z.number().int(),
+  }),
+  /** Sources of either kind still in "processing" (some may have stopped half-way). */
+  stillLoading: z.number().int(),
+  topics: z.object({ empty: z.number().int(), partial: z.number().int(), covered: z.number().int() }),
+  gaps: z.object({ waiting: z.number().int() }),
+  reports: z.object({ open: z.number().int(), overdue: z.number().int() }),
+  mappings: z.object({ unsigned: z.number().int() }),
+});
+export type LibraryOverview = z.infer<typeof LibraryOverview>;

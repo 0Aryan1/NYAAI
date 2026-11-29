@@ -2,20 +2,11 @@
  * How well the library covers each topic, without the screen: the rating, the order (weakest first), the totals per
  * subject, what a topic still needs in plain words, and how the "other names" field is read.
  */
-import type { TopicCoverageItem } from '@nyaai/shared';
+import { topicRating, type TopicCoverageItem, type TopicRating } from '@nyaai/shared';
 
-/**
- * Empty: nothing teaches it. Partial: the Act's words, or cases not yet confirmed by an expert, but not both.
- * Covered: at least one key section and at least one confirmed leading case, so a lecture or a research run has both
- * the law and the leading authority.
- */
-export type Rating = 'empty' | 'partial' | 'covered';
-
-export function rating(t: Pick<TopicCoverageItem, 'keySections' | 'leadingCases'>): Rating {
-  const confirmed = t.leadingCases.some((c) => c.confirmed);
-  if (!t.keySections.length && !t.leadingCases.length) return 'empty';
-  return t.keySections.length > 0 && confirmed ? 'covered' : 'partial';
-}
+/** The rating is the contract's rule (`topicRating` in @nyaai/shared), the same the library home counts with. */
+export type Rating = TopicRating;
+export const rating = topicRating;
 
 export const RATING_LABEL: Record<Rating, string> = { empty: 'Empty', partial: 'Partial', covered: 'Covered' };
 

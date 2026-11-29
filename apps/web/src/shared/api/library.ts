@@ -12,6 +12,7 @@ import {
   LawMapping,
   LawMappingList,
   LibraryGap,
+  LibraryOverview,
   LibraryGapList,
   ReportQueue,
   ResolveReportResponse,
@@ -34,6 +35,8 @@ import {
 import { call, sendFile } from './http';
 
 export const libraryApi = {
+  /** What is waiting on each of the library team's desks (the library home). */
+  libraryOverview: () => call('GET', '/library/overview', { parse: (v) => LibraryOverview.parse(v) }),
   reviewJudgments: () => call('GET', '/library/judgments', { parse: (v) => ReviewJudgmentList.parse(v) }),
   reviewJudgment: (id: string) => call('GET', `/library/judgments/${id}`, { parse: (v) => ReviewJudgment.parse(v) }),
   setParagraphRole: (chunkId: string, role: ParaRole) =>
@@ -117,6 +120,7 @@ export const libraryApi = {
 /** Everything under `reviewAll` is the library team's; each screen's lists have their own prefix. */
 export const libraryKeys = {
   reviewAll: ['review'] as const,
+  libraryOverview: ['review', 'overview'] as const,
   reviewJudgments: ['review', 'judgments'] as const,
   reviewJudgment: (id: string) => ['review', 'judgment', id] as const,
   uploadStatus: (jobId: string) => ['review', 'upload', jobId] as const,

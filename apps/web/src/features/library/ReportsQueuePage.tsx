@@ -92,7 +92,7 @@ function ReportCard({ r }: { r: QueueReport }) {
           {r.sourceHeader ?? r.sourceTitle ?? r.sourceLabel}
           {r.judgmentId && (
             <Link
-              to={`/library?judgment=${r.judgmentId}`}
+              to={`/library/judgments?judgment=${r.judgmentId}`}
               className="inline-flex items-center gap-1 text-accent hover:underline"
             >
               Open the judgment <ExternalLink className="size-3" aria-hidden />

@@ -44,6 +44,7 @@ Every error has the same shape: `{ error: { code, message, details?, traceId } }
 **Paging.** These lists grow, so they are paged with `?cursor=&limit=`:
 
 - `/library/judgments`
+- `/library/law-texts`
 - `/library/gaps`
 - `/library/reports`
 - `/research`
@@ -139,6 +140,7 @@ Each answer carries `nextCursor`, which is null on the last page. The cursor is 
 | POST           | /library/uploads/judgment · GET /library/uploads/:jobId                | Upload a judgment PDF (202) · its progress |
 | GET            | /library/judgments (paged) · /library/judgments/:id                    | Judgments to review · one judgment         |
 | PATCH          | /library/paragraphs/:id                                                | Correct a paragraph's role                 |
+| GET            | /library/overview                                                      | What waits on each desk (library home)     |
 | GET            | /library/law-texts · /library/law-texts/:id                            | Acts and the Constitution to check · one   |
 | POST           | /library/law-texts/:id/approve · /checked                              | Approve a lookup's text · sampled          |
 | POST           | /library/law-texts/:id/reload                                          | Read the stored original again (202)       |

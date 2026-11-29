@@ -175,7 +175,7 @@ function AddCase({ topic, onAdded }: { topic: TopicCoverageItem; onAdded: () => 
       {words.length >= 2 && judgments.isSuccess && found.length === 0 && (
         <p className="text-xs text-muted">
           No judgment in the library matches. Add it on the{' '}
-          <Link to="/library" className="text-accent hover:underline">
+          <Link to="/library/judgments" className="text-accent hover:underline">
             Judgments
           </Link>{' '}
           page first (upload it), then link it here.
@@ -284,7 +284,7 @@ export function TopicPanel({ topic }: { topic: TopicCoverageItem }) {
                 <span className="font-medium">{c.title}</span>
                 {c.year && <span className="text-muted"> · {c.year}</span>}
                 <Link
-                  to={`/library?judgment=${c.sourceId}`}
+                  to={`/library/judgments?judgment=${c.sourceId}`}
                   className="ml-2 inline-flex items-center gap-1 text-xs text-accent hover:underline"
                 >
                   Read it <ExternalLink className="size-3" aria-hidden />
