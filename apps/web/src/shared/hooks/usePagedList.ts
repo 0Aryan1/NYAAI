@@ -29,6 +29,7 @@ export function usePagedList<P extends Paged, T>({
   itemsOf,
   enabled = true,
   refetchInterval,
+  refetchOnMount,
 }: {
   queryKey: QueryKey;
   fetchPage: (cursor: string | null) => Promise<P>;
@@ -36,6 +37,8 @@ export function usePagedList<P extends Paged, T>({
   enabled?: boolean;
   /** Poll while something on the list is still changing (false otherwise). */
   refetchInterval?: (pages: P[] | undefined) => number | false;
+  /** 'always': fetch again whenever the screen opens (a list another screen just added to). */
+  refetchOnMount?: boolean | 'always';
 }): PagedList<T, P> {
   const q = useInfiniteQuery({
     queryKey,
@@ -43,6 +46,7 @@ export function usePagedList<P extends Paged, T>({
     initialPageParam: null as string | null,
     getNextPageParam: (last: P) => last.nextCursor,
     enabled,
+    refetchOnMount,
     refetchInterval: refetchInterval ? (query) => refetchInterval(query.state.data?.pages) : undefined,
   });
   const pages = q.data?.pages;

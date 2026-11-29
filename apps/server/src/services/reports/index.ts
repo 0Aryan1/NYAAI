@@ -50,7 +50,10 @@ export async function lectureReports(c: pg.PoolClient, lectureId: string): Promi
       resolution_note: string | null;
       created_at: Date;
     }>(
-      'select id, slide_id, line_key, status, outcome, resolution_note, created_at from reports where lecture_id = $1 and owner_id = app_user() order by created_at',
+      // Her newest 50 on this lecture, shown oldest first (a lecture has a handful; the cap keeps it bounded).
+      `select * from (select id, slide_id, line_key, status, outcome, resolution_note, created_at from reports
+                       where lecture_id = $1 and owner_id = app_user() order by created_at desc limit 50) r
+        order by created_at`,
       [lectureId],
     )
   ).rows;

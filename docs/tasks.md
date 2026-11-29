@@ -209,7 +209,7 @@ See [BRD §12](specs/BRD.md). Copy items here as they become actionable.
 - [ ] CI: move `actions/checkout`, `actions/setup-node` and `pnpm/action-setup` to their Node 24 majors (GitHub's Node 20 deprecation warning; check each project's current release first)
 - [ ] CI: start S3 storage (SeaweedFS) so the account, notes and gaps integration tests run there too (they skip without it)
 - [x] Consent list names Perplexity (CONSENT_VERSION 2026-11-28): every teacher is asked to agree once more on her next visit (2026-11-28)
-- [ ] Web: "load more" on the paged lists (today the first page of 200 is shown; the judgments tab counts assume the whole list)
+- [x] Web: "load more" on the paged lists: every list pages end to end with "Show more" (2026-11-29, see Pagination below)
 - [x] Search pass mark `RERANK_MIN_SCORE` 0.5 → 0.6 from the retrieval sets plus 12 off-topic questions (75/75 kept; off-topic questions now become gaps) (2026-11-29)
 - [ ] Explore: a follow-up that shares no words with the topic is searched without the topic name in front (today an off-topic question finds the topic's sources and is never recorded as a gap)
 - [x] Hindu Succession Act: ss. 7–14 were lost behind an unclosed quotation in a State amendment; cleaner fixed, test added, Act reloaded with all 31 sections (2026-11-29)
@@ -235,4 +235,4 @@ See [BRD §12](specs/BRD.md). Copy items here as they become actionable.
 
 - [x] Batch 1: foundation: keyset helper (`keysetFrom`, `keysetSql`, `keysetOf` in `apps/server/src/lib/page.ts`, tested on Postgres with ties, mixed directions and rows added between pages), `PageQuery`, migration 0022 (an index for every list order; `sources.missing_sections` stored when an Act is read, backfilled), web `usePagedList`, `ShowMore`, `mapPages`, `withQuery`, `useDebounced`
 - [x] Batch 2: the library editor's lists paged end to end: judgments and law texts (tabs, words and counts on the server), gaps, reports, old → new law rows, cases to confirm (a page of topics, each whole), topic coverage (rating in SQL, weakest first, one topic fetched fresh while open); the judgment and Act pickers search the server; the library home counts in SQL without loading any list; tests walk every page at small page sizes
-- [ ] Batch 3: the teacher's lists (notes, research runs, courses, Explore topics; slide versions and a lecture's reports capped); offset helpers removed
+- [x] Batch 3: the teacher's lists paged end to end: her notes (also by state; the notes page, the Prepare picker and Prepare's waiting check share the pages, polled while one is read), My research, her courses (Courses and setup), Explore topics (her words searched on the server); a slide's versions and a lecture's reports capped at the newest 50; the offset helpers removed

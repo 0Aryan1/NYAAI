@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { NextCursor } from './responses.ts';
 
 /* ---------------------------------------------------------------------------------------------------------------
  * Courses and the series (BRD COURSE-1 to COURSE-7, HLD F8, LLD §4: /courses).
@@ -143,6 +144,8 @@ export const CourseList = z.object({
       taught: z.number().int(),
     }),
   ),
+  /** Her courses are paged too (oldest first, the order she made them); null on the last page. */
+  nextCursor: NextCursor,
 });
 export type CourseList = z.infer<typeof CourseList>;
 

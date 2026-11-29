@@ -1,10 +1,12 @@
 /** Research: start a run, "My research", one run, and the brief as Word or PDF (RES-1 to RES-5). */
 import { Created, ResearchList, ResearchRunView, type StartResearch } from '@nyaai/shared';
 import { call, downloadFile } from './http';
+import { withQuery } from './paging';
 
 export const researchApi = {
   startResearch: (body: StartResearch) => call('POST', '/research', { body, parse: (v) => Created.parse(v) }),
-  researchList: () => call('GET', '/research', { parse: (v) => ResearchList.parse(v) }),
+  researchList: (cursor: string | null = null) =>
+    call('GET', withQuery('/research', { cursor }), { parse: (v) => ResearchList.parse(v) }),
   researchRun: (id: string) => call('GET', `/research/${id}`, { parse: (v) => ResearchRunView.parse(v) }),
   /** The brief as Word or PDF, its flags written in; how many lines are marked to verify. */
   exportBrief: async (runId: string, format: 'docx' | 'pdf') => {

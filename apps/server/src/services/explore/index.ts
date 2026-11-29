@@ -10,6 +10,7 @@
  *    goes to the library team as a gap.
  */
 import { randomBytes } from 'node:crypto';
+import { keyColumns, keysetOf, keysetSql, type KeysetPage, type SortKey } from '../../lib/page.ts';
 import type pg from 'pg';
 import { decide, looksLegal, type CheckResult, type CheckSource, type ClaimInput } from '@nyaai/checker-rules';
 import { PROMPTS } from '@nyaai/prompts';
@@ -21,7 +22,15 @@ import { searchWithLookup, type TenantRunner } from '../lookup/index.ts';
 import type { SearchDeps } from '../search/index.ts';
 import type { UsageSink } from '../usage/index.ts';
 
-export async function listConcepts(c: pg.PoolClient, q: string | null): Promise<ConceptList['concepts']> {
+const CONCEPT_ORDER: SortKey[] = [
+  { expr: 'lc.subject', dir: 'asc' },
+  { expr: 'lc.name', dir: 'asc' },
+  { expr: 'lc.id', dir: 'asc' },
+];
+
+/** Topics by subject and name, a page at a time, matched by name or other names. */
+export async function listConcepts(c: pg.PoolClient, q: string | null, page: KeysetPage): Promise<ConceptList> {
+  const k = keysetSql(CONCEPT_ORDER, page, 2);
   const r = await c.query<{
     id: string;
     name: string;
@@ -33,12 +42,15 @@ export async function listConcepts(c: pg.PoolClient, q: string | null): Promise<
     `select lc.id, lc.name, lc.subject, lc.aliases,
             (select count(*)::int from concept_links l where l.concept_id = lc.id and l.kind = 'key_section') key_sections,
             (select count(*)::int from concept_links l where l.concept_id = lc.id and l.kind = 'leading_case') leading_cases
+            ${keyColumns(CONCEPT_ORDER)}
        from legal_concepts lc
-      where $1::text is null or lc.name ilike '%' || $1 || '%' or exists (select 1 from unnest(lc.aliases) a where a ilike '%' || $1 || '%')
-      order by lc.subject, lc.name`,
-    [q],
+      where ($1::text is null or lc.name ilike '%' || $1 || '%'
+             or exists (select 1 from unnest(lc.aliases) a where a ilike '%' || $1 || '%'))
+        and ${k.where}${k.tail}`,
+    [q, ...k.params],
   );
-  return r.rows.map((x) => ({
+  const { rows: shown, nextCursor } = keysetOf(r.rows, page, CONCEPT_ORDER);
+  const concepts = shown.map((x) => ({
     id: x.id,
     name: x.name,
     subject: x.subject,
@@ -46,6 +58,7 @@ export async function listConcepts(c: pg.PoolClient, q: string | null): Promise<
     keySections: x.key_sections,
     leadingCases: x.leading_cases,
   }));
+  return { concepts, nextCursor };
 }
 
 export async function topicMap(c: pg.PoolClient, conceptId: string): Promise<TopicMap | null> {

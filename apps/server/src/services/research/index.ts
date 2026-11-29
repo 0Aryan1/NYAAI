@@ -37,7 +37,7 @@ import type { RetrievedSource, SearchDeps } from '../search/index.ts';
 import { usageSink, type UsageSink } from '../usage/index.ts';
 import type { Voyage } from '../voyage/index.ts';
 import { isExhausted, monthlyBudget } from '../budget/index.ts';
-import { pageOf, pageSql, type Page } from '../../lib/page.ts';
+import { keyColumns, keysetOf, keysetSql, type KeysetPage, type SortKey } from '../../lib/page.ts';
 import { checkDeadline } from '../../jobs/deadline.ts';
 
 export const MAX_EVIDENCE = 8;
@@ -404,8 +404,13 @@ export async function startRun(
 }
 
 /** "My research": her runs, newest first. */
-export async function listRuns(c: pg.PoolClient, page: Page): Promise<ResearchList> {
-  const tail = pageSql(page, 1);
+const RUN_ORDER: SortKey[] = [
+  { expr: 'created_at', dir: 'desc' },
+  { expr: 'id', dir: 'desc' },
+];
+
+export async function listRuns(c: pg.PoolClient, page: KeysetPage): Promise<ResearchList> {
+  const k = keysetSql(RUN_ORDER, page, 1);
   const rows = (
     await c.query<{
       id: string;
@@ -414,12 +419,12 @@ export async function listRuns(c: pg.PoolClient, page: Page): Promise<ResearchLi
       created_at: Date;
       yellow_open: number;
     }>(
-      `select id, question, status, created_at, yellow_open from research_runs where owner_id = app_user()
-        order by created_at desc, id${tail.sql}`,
-      tail.params,
+      `select id, question, status, created_at, yellow_open${keyColumns(RUN_ORDER)} from research_runs
+        where owner_id = app_user() and ${k.where}${k.tail}`,
+      k.params,
     )
   ).rows;
-  const { rows: shown, nextCursor } = pageOf(rows, page);
+  const { rows: shown, nextCursor } = keysetOf(rows, page, RUN_ORDER);
   return {
     nextCursor,
     runs: shown.map((x) => ({

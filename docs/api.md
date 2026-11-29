@@ -48,9 +48,9 @@ Every error has the same shape: `{ error: { code, message, details?, traceId } }
 - **Order:** each list names its order as non-null sort keys ending in a unique `id`, with an index that matches it (migration 0022). A page costs the same at row 50 and row 50,000, and a row added between two pages never repeats or shifts one.
 - **Filters, search and counts are the server's:** tabs and `q` are query parameters applied before paging, and tab counts come back as `counts` on every page. The web never filters or counts a paged list.
 - **The web** shows the first page and a "Show more" button (`usePagedList`, `ShowMore`).
-- **Not paged:** a single document's paragraphs or sections (read start to end), and lists bounded by nature: a course's units, a lecture's slides and coverage, a topic map, suggestions, a run's questions, India Code results.
+- **Not paged:** a single document's paragraphs or sections (read start to end), and lists bounded by nature: a course's units, a lecture's slides and coverage, a topic map, suggestions, a run's questions, India Code results, and the Home course row (every course she teaches). A slide's versions and her reports on a lecture are capped at the newest 50.
 
-The lists move from the earlier offset cursor to keyset in the library-editor and teacher batches (`docs/tasks.md`); each list's parameters are in its row below.
+Each list's parameters are in its row below.
 
 **Long work** (building a lecture, research, reading a file, lookups) is a background job. The endpoint answers 202 and the page follows progress:
 
@@ -114,22 +114,22 @@ The lists move from the earlier offset cursor to keyset in the library-editor an
 | Method               | Path                       | What                                                   |
 | -------------------- | -------------------------- | ------------------------------------------------------ |
 | POST                 | /courses/syllabus          | Her syllabus read into units and topics (nothing kept) |
-| GET · POST           | /courses                   | Her courses · a new one (201)                          |
+| GET · POST           | /courses (paged)           | Her courses · a new one (201)                          |
 | GET · PATCH · DELETE | /courses/:id               | The plan · rename · archive                            |
 | PATCH                | /courses/:id/units         | Add, rename, delete, reorder, prerequisites, skip      |
 | GET                  | /courses/:id/series-checks | Suggestions only                                       |
 
 ### Notes, Explore and Research
 
-| Method     | Path                                          | What                                           |
-| ---------- | --------------------------------------------- | ---------------------------------------------- |
-| GET · POST | /notes                                        | Her documents (paged) · upload one (202)       |
-| DELETE     | /notes/:id                                    | Remove one                                     |
-| GET        | /explore/concepts · /explore/topic/:conceptId | Topic list · topic map                         |
-| POST       | /explore/ask                                  | A follow-up answered from the library, checked |
-| POST · GET | /research                                     | Start a run (202) · "My research" (paged)      |
-| GET        | /research/:id                                 | One run: progress, brief, evidence             |
-| POST       | /research/:id/export                          | The brief as Word or PDF                       |
+| Method     | Path                                                     | What                                           |
+| ---------- | -------------------------------------------------------- | ---------------------------------------------- |
+| GET · POST | /notes?status= (paged)                                   | Her documents · upload one (202)               |
+| DELETE     | /notes/:id                                               | Remove one                                     |
+| GET        | /explore/concepts?q= (paged) · /explore/topic/:conceptId | Topic list · topic map                         |
+| POST       | /explore/ask                                             | A follow-up answered from the library, checked |
+| POST · GET | /research                                                | Start a run (202) · "My research" (paged)      |
+| GET        | /research/:id                                            | One run: progress, brief, evidence             |
+| POST       | /research/:id/export                                     | The brief as Word or PDF                       |
 
 ### Library team (`/library/*`)
 

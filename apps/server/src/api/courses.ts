@@ -7,6 +7,7 @@
  *   PATCH  /courses/:id/units     add, rename, delete, reorder, prerequisites, skip
  *   GET    /courses/:id/series-checks  suggestions only (COURSE-6)
  */
+import { keysetFrom } from '../lib/page.ts';
 import express from 'express';
 import type { Queue } from 'bullmq';
 import { z } from 'zod';
@@ -54,7 +55,8 @@ export function coursesRouter(ingestQueue?: Queue<IngestJobData>) {
   );
 
   r.get('/courses', async (req, res) => {
-    res.json(CourseList.parse(await req.db!(listCourses)));
+    const page = keysetFrom(req.query, { default: 50, max: 100 });
+    res.json(CourseList.parse(await req.db!((c) => listCourses(c, page))));
   });
 
   r.post('/courses', async (req, res) => {

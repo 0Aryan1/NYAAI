@@ -4,6 +4,9 @@ import { useQuery } from '@tanstack/react-query';
 import { NewCourseForm } from '@/features/courses/NewCourseForm';
 import { SETUP_STEPS, STYLE_QUESTIONS, type Me, type SetupStepName, type StyleRequest } from '@nyaai/shared';
 import { api, queryKeys } from '@/shared/api/client';
+import { usePagedList } from '@/shared/hooks/usePagedList';
+import { ShowMore } from '@/shared/ui/show-more';
+import type { CourseList } from '@nyaai/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { useSignOut } from '@/shared/hooks/useSignOut';
 import { Button } from '@/shared/ui/button';
@@ -375,9 +378,11 @@ function Placeholder({
  * She can add several, or none and finish; one-off lectures need no course. (Not a StepFrame: the course form is a
  * form of its own, and forms cannot nest.)
  */
+const coursesOf = (p: CourseList) => p.courses;
+
 function CoursesStep({ onNext, back }: { onNext: () => Promise<void>; back?: () => void }) {
-  const list = useQuery({ queryKey: queryKeys.courses, queryFn: api.courses });
-  const courses = list.data?.courses ?? [];
+  const list = usePagedList({ queryKey: queryKeys.courses, fetchPage: api.courses, itemsOf: coursesOf });
+  const courses = list.items;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const finish = async () => {
@@ -415,6 +420,14 @@ function CoursesStep({ onNext, back }: { onNext: () => Promise<void>; back?: () 
             ))}
           </ul>
         )}
+        <ShowMore
+          shown={courses.length}
+          hasMore={list.hasMore}
+          loading={list.loadingMore}
+          error={list.moreError}
+          onMore={list.showMore}
+          what="courses"
+        />
       </section>
       <NewCourseForm title={courses.length ? 'Another course' : 'A course'} onCreated={() => void list.refetch()} />
       {error && (

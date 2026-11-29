@@ -6,7 +6,7 @@
 import type pg from 'pg';
 import type { TeacherNote, TeacherNoteList } from '@nyaai/shared';
 import { AppError } from '../../errors.ts';
-import { pageOf, pageSql, type Page } from '../../lib/page.ts';
+import { keyColumns, keysetOf, keysetSql, type KeysetPage, type SortKey } from '../../lib/page.ts';
 
 interface Row {
   id: string;
@@ -35,16 +35,31 @@ const toNote = (x: Row): TeacherNote => ({
   replaces: x.replaces_id ? { id: x.replaces_id, title: x.replaces_title! } : null,
 });
 
-/** Her documents, newest first (not deleted, not replaced). */
-export async function listNotes(c: pg.PoolClient, page: Page): Promise<TeacherNoteList> {
-  const tail = pageSql(page, 1);
+const NOTE_ORDER: SortKey[] = [
+  { expr: 'u.created_at', dir: 'desc' },
+  { expr: 'u.id', dir: 'desc' },
+];
+const NOTE_STATUS: Record<'busy' | 'ready' | 'all', string[]> = {
+  busy: ['queued', 'reading'],
+  ready: ['ready'],
+  all: ['queued', 'reading', 'ready', 'failed'],
+};
+
+/** Her documents, newest first, a page at a time (not deleted, not replaced): being read, ready, or all. */
+export async function listNotes(
+  c: pg.PoolClient,
+  status: 'busy' | 'ready' | undefined,
+  page: KeysetPage,
+): Promise<TeacherNoteList> {
+  const k = keysetSql(NOTE_ORDER, page, 2);
   const rows = (
     await c.query<Row>(
-      `${SELECT} where u.status not in ('deleted', 'replaced') order by u.created_at desc, u.id${tail.sql}`,
-      tail.params,
+      `${SELECT.replace(/\s+from uploads u /, `${keyColumns(NOTE_ORDER)} from uploads u `)}
+        where u.status::text = any($1) and ${k.where}${k.tail}`,
+      [NOTE_STATUS[status ?? 'all'], ...k.params],
     )
   ).rows;
-  const { rows: shown, nextCursor } = pageOf(rows, page);
+  const { rows: shown, nextCursor } = keysetOf(rows, page, NOTE_ORDER);
   return { notes: shown.map(toNote), nextCursor };
 }
 

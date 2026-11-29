@@ -1,4 +1,5 @@
 import { LoadError, Skeleton } from '@/shared/ui/states';
+import { ShowMore } from '@/shared/ui/show-more';
 import { useNotes } from './useNotes';
 import { NoteStatus } from './NoteStatus';
 import { UploadNoteButton } from './UploadNoteButton';
@@ -10,7 +11,7 @@ import { formatShortDate } from '@/shared/lib/format';
  */
 export function NotesPicker({ selected, onChange }: { selected: string[]; onChange: (ids: string[]) => void }) {
   const notes = useNotes();
-  const list = notes.data?.notes ?? [];
+  const list = notes.items;
   const toggle = (id: string) => onChange(selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id]);
   return (
     <div>
@@ -44,6 +45,14 @@ export function NotesPicker({ selected, onChange }: { selected: string[]; onChan
           ))}
         </ul>
       )}
+      <ShowMore
+        shown={list.length}
+        hasMore={notes.hasMore}
+        loading={notes.loadingMore}
+        error={notes.moreError}
+        onMore={notes.showMore}
+        what="documents"
+      />
       <UploadNoteButton onUploaded={(n) => onChange([...selected, n.id])} />
       <p className="mt-2 text-xs text-muted">
         Word, PDF or text. Your notes are private to you. Slides may use them for your examples and explanations; a

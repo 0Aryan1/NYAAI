@@ -1,8 +1,13 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { FileSearch } from 'lucide-react';
 import { api, queryKeys } from '@/shared/api/client';
+import { usePagedList } from '@/shared/hooks/usePagedList';
+import { ShowMore } from '@/shared/ui/show-more';
+import type { ResearchList } from '@nyaai/shared';
+
+const runsOf = (p: ResearchList) => p.runs;
 import { Button } from '@/shared/ui/button';
 import { PageHeader } from '@/shared/ui/page';
 import { ChipGroup } from '@/shared/ui/chip-group';
@@ -33,7 +38,12 @@ export function ResearchPage() {
   const [fromYear, setFromYear] = useState('');
   const [toYear, setToYear] = useState('');
   // Always fresh: a run started a moment ago (or finished since) must show in "My research".
-  const list = useQuery({ queryKey: queryKeys.research, queryFn: api.researchList, refetchOnMount: 'always' });
+  const list = usePagedList({
+    queryKey: queryKeys.research,
+    fetchPage: api.researchList,
+    itemsOf: runsOf,
+    refetchOnMount: 'always',
+  });
   const start = useMutation({
     mutationFn: () =>
       api.startResearch({
@@ -53,7 +63,7 @@ export function ResearchPage() {
     e.preventDefault();
     if (question.trim().length >= 10) start.mutate();
   };
-  const runs = list.data?.runs ?? [];
+  const runs = list.items;
 
   return (
     <div className="mx-auto max-w-3xl">
@@ -151,6 +161,14 @@ export function ResearchPage() {
           ))}
         </ul>
       )}
+      <ShowMore
+        shown={runs.length}
+        hasMore={list.hasMore}
+        loading={list.loadingMore}
+        error={list.moreError}
+        onMore={list.showMore}
+        what="research runs"
+      />
     </div>
   );
 }

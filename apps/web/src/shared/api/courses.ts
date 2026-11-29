@@ -2,9 +2,11 @@
 import { CourseDetail, CourseList, SyllabusPreview, type CreateCourse, type UpdateUnits } from '@nyaai/shared';
 import { fileType } from '@/shared/lib/files';
 import { call, sendFile } from './http';
+import { withQuery } from './paging';
 
 export const coursesApi = {
-  courses: () => call('GET', '/courses', { parse: (v) => CourseList.parse(v) }),
+  courses: (cursor: string | null = null) =>
+    call('GET', withQuery('/courses', { cursor }), { parse: (v) => CourseList.parse(v) }),
   course: (id: string) => call('GET', `/courses/${id}`, { parse: (v) => CourseDetail.parse(v) }),
   createCourse: (body: CreateCourse) => call('POST', '/courses', { body, parse: (v) => CourseDetail.parse(v) }),
   updateUnits: (id: string, body: UpdateUnits) =>

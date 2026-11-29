@@ -10,6 +10,7 @@ import { formatDate } from '@/shared/lib/format';
 import { ErrorText } from '@/shared/ui/error-text';
 import { NoteStatus } from './NoteStatus';
 import { UploadNoteButton } from './UploadNoteButton';
+import { ShowMore } from '@/shared/ui/show-more';
 import { useNotes } from './useNotes';
 
 /**
@@ -24,7 +25,7 @@ export function NotesPage() {
     mutationFn: api.deleteNote,
     onSuccess: () => void qc.invalidateQueries({ queryKey: queryKeys.notes }),
   });
-  const list = notes.data?.notes ?? [];
+  const list = notes.items;
 
   return (
     <div className="mx-auto max-w-3xl">
@@ -81,6 +82,14 @@ export function NotesPage() {
           </li>
         ))}
       </ul>
+      <ShowMore
+        shown={list.length}
+        hasMore={notes.hasMore}
+        loading={notes.loadingMore}
+        error={notes.moreError}
+        onMore={notes.showMore}
+        what="documents"
+      />
     </div>
   );
 }

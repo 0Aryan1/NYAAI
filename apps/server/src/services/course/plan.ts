@@ -3,6 +3,7 @@
  * the memory of its taught lecture. Series checks are suggestions only: nothing changes the plan unless she asks.
  * Runs in her transaction (RLS).
  */
+import { keyColumns, keysetOf, keysetSql, type KeysetPage, type SortKey } from '../../lib/page.ts';
 import type pg from 'pg';
 import { seriesChecks } from '@nyaai/legal';
 import {
@@ -91,8 +92,14 @@ export async function courseDetail(c: pg.PoolClient, id: string): Promise<Course
   };
 }
 
-/** Her courses (not archived), with how many lectures are planned and taught. */
-export async function listCourses(c: pg.PoolClient): Promise<CourseList> {
+const COURSE_ORDER: SortKey[] = [
+  { expr: 'c.created_at', dir: 'asc' },
+  { expr: 'c.id', dir: 'asc' },
+];
+
+/** Her courses (not archived), oldest first, a page at a time, with how many lectures are planned and taught. */
+export async function listCourses(c: pg.PoolClient, page: KeysetPage): Promise<CourseList> {
+  const k = keysetSql(COURSE_ORDER, page, 1);
   const rows = (
     await c.query<{
       id: string;
@@ -105,11 +112,15 @@ export async function listCourses(c: pg.PoolClient): Promise<CourseList> {
       `select c.id, c.name, c.semester, c.class_count,
               (select count(*)::int from course_units u where u.course_id = c.id and u.status <> 'skipped') lectures,
               (select count(*)::int from course_units u where u.course_id = c.id and u.status = 'taught') taught
-         from courses c where c.archived_at is null order by c.created_at`,
+              ${keyColumns(COURSE_ORDER)}
+         from courses c where c.archived_at is null and ${k.where}${k.tail}`,
+      k.params,
     )
   ).rows;
+  const { rows: shown, nextCursor } = keysetOf(rows, page, COURSE_ORDER);
   return {
-    courses: rows.map((x) => ({
+    nextCursor,
+    courses: shown.map((x) => ({
       id: x.id,
       name: x.name,
       semester: x.semester,

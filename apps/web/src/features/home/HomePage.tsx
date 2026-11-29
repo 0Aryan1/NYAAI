@@ -92,7 +92,7 @@ export function HomePage() {
     { value: ONE_OFF, label: 'No course, one-off' },
   ];
 
-  const missing = missingChoices(form, waitingNotes(allNotes.data?.notes, notes).length > 0);
+  const missing = missingChoices(form, waitingNotes(allNotes.items, notes).length > 0);
   const ready = missing.length === 0;
 
   return (

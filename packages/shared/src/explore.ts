@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { NextCursor } from './responses.ts';
 import { CaseStatus } from './library.ts';
 import { Claim } from './lecture.ts';
 
@@ -15,7 +16,8 @@ export const ConceptSummary = z.object({
   keySections: z.number().int(),
   leadingCases: z.number().int(),
 });
-export const ConceptList = z.object({ concepts: z.array(ConceptSummary) });
+/** GET /explore/concepts?q=&cursor=&limit=: topics by subject and name, a page at a time, matched by name or other names. */
+export const ConceptList = z.object({ concepts: z.array(ConceptSummary), nextCursor: NextCursor });
 export type ConceptList = z.infer<typeof ConceptList>;
 
 /** GET /explore/topic/:conceptId : the topic map (EXP-1). */

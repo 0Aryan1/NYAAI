@@ -5,6 +5,7 @@
  *   POST /explore/ask                a follow-up question: answered closed-book from the library, every claim checked
  * "Turn into a lecture" is the Prepare screen with the topic and concept filled in (web).
  */
+import { keysetFrom } from '../lib/page.ts';
 import express from 'express';
 import { z } from 'zod';
 import { ConceptList, ExploreAnswer, ExploreAsk, TopicMap } from '@nyaai/shared';
@@ -28,7 +29,8 @@ export function exploreRouter(deps: ExploreApiDeps) {
 
   r.get('/explore/concepts', async (req, res) => {
     const q = z.string().trim().min(1).max(100).optional().catch(undefined).parse(req.query.q) ?? null;
-    res.json(ConceptList.parse({ concepts: await req.db!((c) => listConcepts(c, q)) }));
+    const page = keysetFrom(req.query, { default: 50, max: 100 });
+    res.json(ConceptList.parse(await req.db!((c) => listConcepts(c, q, page))));
   });
 
   r.get('/explore/topic/:conceptId', async (req, res) => {

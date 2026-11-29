@@ -523,7 +523,8 @@ export async function slideVersions(
   await loadSlide(c, slideId);
   const rows = (
     await c.query<{ version: number; reason: string; created_at: Date }>(
-      'select version, reason, created_at from slide_versions where slide_id = $1 order by version desc',
+      // The newest 50: a slide's history is read back a step or two, never browsed whole (docs/api.md, "Lists").
+      'select version, reason, created_at from slide_versions where slide_id = $1 order by version desc limit 50',
       [slideId],
     )
   ).rows;

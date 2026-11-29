@@ -16,7 +16,7 @@ import { briefFileName, planBrief, renderDocx, renderPdf } from '../services/exp
 import { todayInIndia } from '../lib/time.ts';
 import { listRuns, loadRun, startRun } from '../services/research/index.ts';
 import { recordProductEvent } from '../services/product-events/index.ts';
-import { pageFrom } from '../lib/page.ts';
+import { keysetFrom } from '../lib/page.ts';
 import { enqueueOrUndo } from '../jobs/enqueue.ts';
 
 const Id = z.uuid();
@@ -50,7 +50,7 @@ export function researchRouter(queue: Queue<ResearchJobData> | undefined) {
   });
 
   r.get('/research', async (req, res) => {
-    const page = pageFrom(req.query, { default: 100, max: 500 });
+    const page = keysetFrom(req.query, { default: 50, max: 100 });
     res.json(ResearchList.parse(await req.db!((c) => listRuns(c, page))));
   });
 

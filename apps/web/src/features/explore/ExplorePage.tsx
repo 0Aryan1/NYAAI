@@ -1,10 +1,15 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
-import { useQuery } from '@tanstack/react-query';
 import { Compass, Search } from 'lucide-react';
 import { PageHeader } from '@/shared/ui/page';
 import { api, queryKeys } from '@/shared/api/client';
 import { EmptyState, ListSkeleton, LoadError } from '@/shared/ui/states';
+import { usePagedList } from '@/shared/hooks/usePagedList';
+import { useDebounced } from '@/shared/hooks/useDebounced';
+import { ShowMore } from '@/shared/ui/show-more';
+import type { ConceptList } from '@nyaai/shared';
+
+const conceptsOf = (p: ConceptList) => p.concepts;
 
 /**
  * Explore (EXP-1): the topics the library knows well (the expert's concept list), by subject. A topic opens its map:
@@ -12,14 +17,15 @@ import { EmptyState, ListSkeleton, LoadError } from '@/shared/ui/states';
  */
 export function ExplorePage() {
   const [q, setQ] = useState('');
-  const list = useQuery({ queryKey: queryKeys.concepts(''), queryFn: () => api.exploreConcepts() });
-  const shown = useMemo(() => {
-    const t = q.trim().toLowerCase();
-    const all = list.data?.concepts ?? [];
-    return t
-      ? all.filter((c) => c.name.toLowerCase().includes(t) || c.aliases.some((a) => a.toLowerCase().includes(t)))
-      : all;
-  }, [list.data, q]);
+  const words = useDebounced(q.trim());
+  // The server finds the topics by her words (name or other names) and pages them by subject and name.
+  const list = usePagedList({
+    queryKey: queryKeys.concepts(words),
+    fetchPage: (cursor) => api.exploreConcepts(words || undefined, cursor),
+    itemsOf: conceptsOf,
+  });
+  const shown = list.items;
+  // Subject headings over the topics loaded so far (the server sends them in subject order).
   const bySubject = useMemo(() => {
     const m = new Map<string, typeof shown>();
     for (const c of shown) m.set(c.subject, [...(m.get(c.subject) ?? []), c]);
@@ -45,7 +51,7 @@ export function ExplorePage() {
       </label>
       <div className="mt-6">
         {list.isLoading && <ListSkeleton rows={4} label="Loading the topics" />}
-        {list.isError && <LoadError what="The topics" onRetry={() => void list.refetch()} />}
+        {list.isError && <LoadError what="The topics" onRetry={list.refetch} />}
         {list.isSuccess && shown.length === 0 && (
           <EmptyState title="No topic by that name">
             The library team adds topics as the library grows. You can still prepare a lecture on any topic from
@@ -75,6 +81,14 @@ export function ExplorePage() {
             </ul>
           </section>
         ))}
+        <ShowMore
+          shown={shown.length}
+          hasMore={list.hasMore}
+          loading={list.loadingMore}
+          error={list.moreError}
+          onMore={list.showMore}
+          what="topics"
+        />
       </div>
     </div>
   );

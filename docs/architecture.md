@@ -89,6 +89,7 @@ A message is always plain English for a teacher; the code is for the program.
 ### State (web)
 
 - **Server state** lives in TanStack Query: one cache, keys from `queryKeys`, polling only through `refetchInterval`.
+- **Lists page end to end by keyset:** the server pages, filters, searches and counts (`lib/page.ts`, an index for each list's order); the screen holds the pages loaded (`usePagedList`, an infinite query) and shows "Show more" (`ShowMore`). It never filters or counts a list itself. See [api.md](api.md), "Lists".
 - **Screen state** is `useState` in the screen.
 - **Two small external stores:** unsaved Studio edits (`pending-saves.ts`) and the rate-limit banner.
 - **There is no Redux or Zustand.** Nothing global exists that the query cache does not already hold.

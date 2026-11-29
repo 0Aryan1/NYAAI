@@ -28,6 +28,11 @@ export const TeacherNote = z.object({
   replaces: z.object({ id: z.uuid(), title: z.string() }).nullable(),
 });
 export type TeacherNote = z.infer<typeof TeacherNote>;
+/**
+ * GET /notes?status=&cursor=&limit=: her documents, newest first, a page at a time; `busy` (being read) or `ready`
+ * only, or all of them (not deleted or replaced).
+ */
+export const NoteListQuery = z.object({ status: z.enum(['busy', 'ready']).optional().catch(undefined) });
 export const TeacherNoteList = z.object({ notes: z.array(TeacherNote), nextCursor: NextCursor });
 export type TeacherNoteList = z.infer<typeof TeacherNoteList>;
 

@@ -11,13 +11,20 @@ import express from 'express';
 import type { Queue } from 'bullmq';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { MAX_NOTE_BYTES, NOTE_MIME_TYPES, TeacherNote, TeacherNoteList, UploadNoteQuery } from '@nyaai/shared';
+import {
+  MAX_NOTE_BYTES,
+  NOTE_MIME_TYPES,
+  TeacherNote,
+  NoteListQuery,
+  TeacherNoteList,
+  UploadNoteQuery,
+} from '@nyaai/shared';
 import { AppError } from '../errors.ts';
 import { requireConsent } from '../middleware/consent.ts';
 import { INGEST_JOB_OPTIONS, type IngestJobData } from '../jobs/queues.ts';
 import type { Storage } from '../services/storage/index.ts';
 import { listNotes, noteStorageKey, recordNote, removeNote } from '../services/notes/index.ts';
-import { pageFrom } from '../lib/page.ts';
+import { keysetFrom } from '../lib/page.ts';
 import { enqueueOrUndo } from '../jobs/enqueue.ts';
 
 const Id = z.uuid();
@@ -26,8 +33,9 @@ export function notesRouter(ingestQueue: Queue<IngestJobData> | undefined, stora
   const r = express.Router();
 
   r.get('/notes', async (req, res) => {
-    const page = pageFrom(req.query, { default: 200, max: 500 });
-    res.json(TeacherNoteList.parse(await req.db!((c) => listNotes(c, page))));
+    const { status } = NoteListQuery.parse(req.query);
+    const page = keysetFrom(req.query, { default: 50, max: 100 });
+    res.json(TeacherNoteList.parse(await req.db!((c) => listNotes(c, status, page))));
   });
 
   r.post(

@@ -2,9 +2,12 @@
 import { TeacherNote, TeacherNoteList } from '@nyaai/shared';
 import { fileType } from '@/shared/lib/files';
 import { call, sendFile } from './http';
+import { withQuery } from './paging';
 
 export const notesApi = {
-  notes: () => call('GET', '/notes', { parse: (v) => TeacherNoteList.parse(v) }),
+  /** A page of her notes, newest first; the cursor of the page before (null for the first). */
+  notes: (cursor: string | null = null) =>
+    call('GET', withQuery('/notes', { cursor }), { parse: (v) => TeacherNoteList.parse(v) }),
   /** Her document, sent as it is (its type says what it is); read in the worker as hers. */
   uploadNote: (file: File, title: string, replaces?: string) => {
     const params = new URLSearchParams({ title, fileName: file.name });
