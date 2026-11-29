@@ -212,10 +212,19 @@ function joinHyphenated(lines: Line[]): Line[] {
 const OPEN = new Set(['“', '"']);
 const CLOSE = new Set(['”', '"']);
 
+/**
+ * Where a quotation left open must have ended: India Code closes each State amendment with its citation
+ * ("[Vide Karnataka Act 23 of 1994, sec. 2].") and starts the next with a heading. The Hindu Succession Act's
+ * Karnataka text opens "“6A." and never closes it; without this, ss. 7–14 counted as quoted and kept their
+ * horizontal-bar dashes, so the splitter lost them.
+ */
+const QUOTE_CANNOT_SPAN = /^\s*(?:\[\s*Vide\b|STATE\s+AMENDMENTS?\s*$)/;
+
 /** Normalises curly single quotes and odd dash code points, but only outside double quotation marks. */
 function normaliseOutsideQuotes(lines: Line[]): Line[] {
   let inQuote = false;
   return lines.map((line) => {
+    if (inQuote && QUOTE_CANNOT_SPAN.test(line.text)) inQuote = false;
     let text = '';
     for (const ch of line.text) {
       if (!inQuote && OPEN.has(ch)) {

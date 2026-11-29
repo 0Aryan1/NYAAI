@@ -323,6 +323,24 @@ describe('splitStatute: whole India Code Acts (rules learned from the ADR and Pr
     expect(units[2]!.text).not.toMatch(/Bill/);
   });
 
+  it('keeps the sections after a State amendment whose quotation is never closed (Hindu Succession Act)', () => {
+    // India Code prints the Karnataka text as "“6A. …" with no closing quotation mark; the dash is a horizontal bar.
+    const pages = [
+      '1. Short title.―This Act may be called the X Act.\n6. Devolution of interest in coparcenary property.―(1) The daughter of a coparcener shall be a coparcener.\nSTATE AMENDMENTS\nKarnataka.―\nAfter section 6, the following sections shall be inserted, namely:―',
+      '“6A. Equal rights to daughter in co-parcenary property.―Notwithstanding anything contained in section 6.\n6B. Interest to devolve by survivorship on death.―When a female Hindu dies, her interest shall devolve by survivorship.\n[Vide Karnataka Act 23 of 1994, sec. 2].\n7. Devolution of interest in the property of a tarwad.―(1) His or her interest shall devolve under this Act.',
+      '8. General rules of succession in the case of males.―The property of a male Hindu dying intestate shall devolve.\n14. Property of a female Hindu to be her absolute property.―(1) Any property possessed by a female Hindu shall be held by her as full owner.\n15. General rules of succession in the case of female Hindus.—(1) The property of a female Hindu shall devolve.',
+    ];
+    const lines = cleanPages(pages.map((text, i) => ({ pageNo: i + 1, text })));
+    const units = splitStatute(lines, { actName: 'X', actYear: 1956, kind: 'act', wholeDocument: true }).filter(
+      (c) => c.parentKey === null,
+    );
+    // ss. 7, 8, 14 kept; the Karnataka-only ss. 6A and 6B never become central sections.
+    expect(units.map((u) => u.number)).toEqual(['1', '6', '7', '8', '14', '15']);
+    expect(units[1]!.text).not.toMatch(/Karnataka|survivorship/);
+    // Inside the quotation the printed characters stay as they are (the quote check compares them).
+    expect(lines.find((l) => l.text.includes('6A.'))!.text).toContain('―');
+  });
+
   it('reports section numbers missing between 1 and the last', () => {
     expect(
       missingSections([
