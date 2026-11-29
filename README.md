@@ -42,13 +42,14 @@ The library starts empty. Load a statute with `pnpm ingest:source --file <pdf> -
 
 Every setting is listed, with its default, in [`.env.example`](.env.example) and checked at start-up by `apps/server/src/config.ts` (a missing or invalid value stops the server with a plain message). The ones you need to fill in:
 
-| Variable                        | For                                                     |
-| ------------------------------- | ------------------------------------------------------- |
-| `ANTHROPIC_API_KEY`             | writing and checking (Claude)                           |
-| `VOYAGE_API_KEY`                | search (embeddings and reranking)                       |
-| `INDIAN_KANOON_TOKEN`           | judgments from Indian Kanoon                            |
-| `PERPLEXITY_API_KEY`            | looking up library gaps on official websites (optional) |
-| `SESSION_SECRET`, `CSRF_SECRET` | sign-in cookies (any long random strings locally)       |
+| Variable                                                       | For                                                                                                               |
+| -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `ANTHROPIC_API_KEY`                                            | writing and checking (Claude)                                                                                     |
+| `VOYAGE_API_KEY`                                               | search (embeddings and reranking)                                                                                 |
+| `INDIAN_KANOON_TOKEN`                                          | judgments from Indian Kanoon                                                                                      |
+| `PERPLEXITY_API_KEY`                                           | looking up library gaps on official websites (optional)                                                           |
+| `ALLOWED_EMAILS` (and `LIBRARY_EDITOR_EMAILS`, `ADMIN_EMAILS`) | who may sign in with any Google account, and their role (or `ALLOWED_EMAIL_DOMAINS` for a college's own accounts) |
+| `SESSION_SECRET`, `CSRF_SECRET`                                | sign-in cookies (any long random strings locally)                                                                 |
 
 `.env` is never committed, and keys live nowhere else.
 

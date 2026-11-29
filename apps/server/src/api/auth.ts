@@ -14,6 +14,7 @@ import { readSession, SESSION_COOKIE, sessionCookieOptions, signSession } from '
 import { CSRF_COOKIE, csrfValid, issueCsrf } from '../auth/csrf.ts';
 import { FLOW_COOKIE, checkGoogleClaims, type GoogleSignIn } from '../auth/google.ts';
 import { signInLimit } from '../middleware/rate-limit.ts';
+import { domainAllowed, listedRole, listsInUse } from '../auth/access.ts';
 
 interface FoundUser {
   id: string;
@@ -24,24 +25,48 @@ interface FoundUser {
 
 type SignInResult = { ok: true; who: TenantIdentity } | { ok: false; reason: 'not_invited' | 'removed' };
 
-/** Existing user, or an open invite turned into a user on first sign-in. */
+/**
+ * A listed email (auth/access.ts): its account, made in the pilot college at the first sign-in, with the role the lists
+ * give it now. Otherwise the existing user, or an open invite turned into a user on first sign-in.
+ */
 async function findOrAcceptUser(
   pool: pg.Pool,
   email: string,
   name: string,
   googleSub: string | null,
+  config: Config,
 ): Promise<SignInResult> {
-  let row = (await pool.query<FoundUser>('select * from auth_find_user($1)', [email])).rows[0];
-  row ??= (await pool.query<FoundUser>('select * from auth_accept_invite($1, $2, $3)', [email, name, googleSub]))
-    .rows[0];
+  // One spelling of each address, whichever sign-in it came through (Google gives it lower-cased; a typed one may not).
+  email = email.trim().toLowerCase();
+  const role = listedRole(email, config);
+  let row: FoundUser | undefined;
+  if (role)
+    row = (
+      await pool.query<FoundUser>('select * from auth_admit($1, $2, $3, $4, $5)', [
+        email,
+        name,
+        googleSub,
+        role,
+        config.PILOT_COLLEGE_NAME,
+      ])
+    ).rows[0];
+  else {
+    row = (await pool.query<FoundUser>('select * from auth_find_user($1)', [email])).rows[0];
+    row ??= (await pool.query<FoundUser>('select * from auth_accept_invite($1, $2, $3)', [email, name, googleSub]))
+      .rows[0];
+  }
   if (!row) return { ok: false, reason: 'not_invited' };
   if (row.status !== 'active') return { ok: false, reason: 'removed' };
   return { ok: true, who: { userId: row.id, collegeId: row.college_id, role: row.role } };
 }
 
-export function domainAllowed(email: string, allowed: string[]): boolean {
-  const domain = email.toLowerCase().split('@')[1] ?? '';
-  return allowed.length === 0 || allowed.map((d) => d.toLowerCase()).includes(domain);
+/**
+ * The development sign-in follows the same rule as Google sign-in; with no list and no domain set (a fresh checkout),
+ * every invited dev account may sign in, as before.
+ */
+export function devSignInAllowed(email: string, config: Config): boolean {
+  if (!listsInUse(config) && config.ALLOWED_EMAIL_DOMAINS.length === 0) return true;
+  return listedRole(email, config) !== null || domainAllowed(email, config);
 }
 
 export interface AuthRouterDeps {
@@ -68,10 +93,10 @@ export function authRouter({ config, pool, redis, google }: AuthRouterDeps) {
   if (devLogin) {
     r.post('/auth/dev-login', signInLimit(redis, config.SIGNIN_LIMIT_PER_MIN), async (req, res) => {
       const { email } = DevLoginRequest.parse(req.body);
-      if (!domainAllowed(email, config.ALLOWED_EMAIL_DOMAINS)) {
-        throw new AppError('FORBIDDEN', 'Please use your college email address.');
+      if (!devSignInAllowed(email, config)) {
+        throw new AppError('FORBIDDEN', 'This email is not on the list of people who may sign in.');
       }
-      const result = await findOrAcceptUser(pool, email, email.split('@')[0]!, null);
+      const result = await findOrAcceptUser(pool, email, email.split('@')[0]!, null, config);
       if (!result.ok) {
         throw new AppError(
           'FORBIDDEN',
@@ -110,9 +135,9 @@ export function authRouter({ config, pool, redis, google }: AuthRouterDeps) {
       req.log?.warn({ err }, 'google sign-in failed');
       return fail('google_failed');
     }
-    const check = checkGoogleClaims(claims, config.ALLOWED_EMAIL_DOMAINS, { requireHd: !config.GOOGLE_SKIP_HD_CHECK });
+    const check = checkGoogleClaims(claims, config, { requireHd: !config.GOOGLE_SKIP_HD_CHECK });
     if (!check.ok) return fail(check.reason);
-    const result = await findOrAcceptUser(pool, check.email, check.name, check.sub);
+    const result = await findOrAcceptUser(pool, check.email, check.name, check.sub, config);
     if (!result.ok) return fail(result.reason);
     await startSession(res, result.who);
     res.redirect(302, `${config.WEB_ORIGIN}/`);

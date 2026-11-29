@@ -14,6 +14,16 @@ const bool = z
   .enum(['true', 'false', '1', '0', ''])
   .optional()
   .transform((v) => v === 'true' || v === '1');
+/** A comma list of email addresses, lower-cased (compared with the email Google gives, also lower-cased). */
+const emails = z
+  .string()
+  .optional()
+  .transform((v) =>
+    (v ?? '')
+      .split(',')
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean),
+  );
 const csv = z
   .string()
   .optional()
@@ -56,6 +66,15 @@ const Schema = z
     GOOGLE_CLIENT_ID: optional,
     GOOGLE_CLIENT_SECRET: optional,
     ALLOWED_EMAIL_DOMAINS: csv,
+    /**
+     * Sign-in by email list (the pilot): any Google account whose email is on one of these lists may sign in, whatever
+     * its domain. The editor and admin lists also give those roles (checked at every sign-in); everyone else listed is a
+     * teacher. Their accounts belong to the pilot college (PILOT_COLLEGE_NAME), made at the first sign-in.
+     */
+    ALLOWED_EMAILS: emails,
+    LIBRARY_EDITOR_EMAILS: emails,
+    ADMIN_EMAILS: emails,
+    PILOT_COLLEGE_NAME: z.string().trim().min(2).max(120).default('NYAAI Pilot'),
     DEV_LOGIN: bool,
     /** Development only: accept Google accounts without a Workspace `hd` claim (e.g. Gmail) for local testing. */
     GOOGLE_SKIP_HD_CHECK: bool,
@@ -164,8 +183,14 @@ const Schema = z
           message: 'Google sign-in is required in production',
         });
       }
-      if (env.ALLOWED_EMAIL_DOMAINS.length === 0) {
-        ctx.addIssue({ code: 'custom', path: ['ALLOWED_EMAIL_DOMAINS'], message: 'is required in production' });
+      // Someone must be able to sign in: a list of emails, or a college's domain.
+      const listed = env.ALLOWED_EMAILS.length + env.LIBRARY_EDITOR_EMAILS.length + env.ADMIN_EMAILS.length;
+      if (env.ALLOWED_EMAIL_DOMAINS.length === 0 && listed === 0) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['ALLOWED_EMAILS'],
+          message: 'or ALLOWED_EMAIL_DOMAINS is required in production (who may sign in)',
+        });
       }
     }
   });

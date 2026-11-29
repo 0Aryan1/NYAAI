@@ -13,5 +13,6 @@ export default defineConfig({
     strictPort: true,
     proxy: { '/api': { target: process.env.API_ORIGIN ?? 'http://localhost:4000', changeOrigin: false } },
   },
-  test: { environment: 'jsdom', css: false, exclude: ['e2e/**', 'node_modules/**'] },
+  // Generous limits: on a busy machine (every package's tests at once) a test that takes 100 ms alone can pass 5 s.
+  test: { environment: 'jsdom', css: false, exclude: ['e2e/**', 'node_modules/**'], testTimeout: 20_000 },
 });

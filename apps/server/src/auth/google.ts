@@ -1,10 +1,12 @@
 /**
- * Google sign-in (LLD §15.1): openid-client with PKCE, state and nonce. Accepts only a verified email whose
- * domain is in ALLOWED_EMAIL_DOMAINS, whose `hd` claim matches, and who is invited or already a user.
+ * Google sign-in (LLD §15.1): openid-client with PKCE, state and nonce. Accepts only a verified email that is on an
+ * email list (any Google account: the pilot), or whose domain is in ALLOWED_EMAIL_DOMAINS with a matching `hd` claim
+ * and an invite (a college's own accounts). See auth/access.ts.
  * Switched off until GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are set.
  */
 import * as oidc from 'openid-client';
 import { SignJWT, jwtVerify } from 'jose';
+import { domainAllowed, domainOf, listedRole, type AccessLists } from './access.ts';
 
 export interface GoogleClaims {
   email?: unknown;
@@ -16,25 +18,28 @@ export interface GoogleClaims {
 
 export type ClaimCheck =
   | { ok: true; email: string; name: string; sub: string }
-  | { ok: false; reason: 'email_unverified' | 'domain_not_allowed' | 'hd_mismatch' | 'missing_claims' };
+  | {
+      ok: false;
+      reason: 'email_unverified' | 'domain_not_allowed' | 'hd_mismatch' | 'missing_claims' | 'not_invited';
+    };
 
-/** Pure claim check: verified email, allowed domain, and a Workspace `hd` claim equal to that domain. */
-export function checkGoogleClaims(
-  claims: GoogleClaims,
-  allowedDomains: string[],
-  { requireHd = true } = {},
-): ClaimCheck {
+/**
+ * Pure claim check: a verified email, then either on an email list (any account, no domain or `hd` check), or of an
+ * allowed domain with a Workspace `hd` claim equal to that domain.
+ */
+export function checkGoogleClaims(claims: GoogleClaims, lists: AccessLists, { requireHd = true } = {}): ClaimCheck {
   const email = typeof claims.email === 'string' ? claims.email.trim().toLowerCase() : '';
   const sub = typeof claims.sub === 'string' ? claims.sub : '';
   if (!email || !sub) return { ok: false, reason: 'missing_claims' };
   if (claims.email_verified !== true) return { ok: false, reason: 'email_unverified' };
-  const domain = email.split('@')[1] ?? '';
-  const allowed = allowedDomains.map((d) => d.toLowerCase());
-  if (!allowed.includes(domain)) return { ok: false, reason: 'domain_not_allowed' };
+  const name = typeof claims.name === 'string' && claims.name.trim() ? claims.name.trim() : email.split('@')[0]!;
+  if (listedRole(email, lists)) return { ok: true, email, name, sub };
+  if (!domainAllowed(email, lists))
+    return { ok: false, reason: lists.ALLOWED_EMAIL_DOMAINS.length ? 'domain_not_allowed' : 'not_invited' };
   // Workspace accounts carry `hd`; skipping this is allowed only in development (config refuses it elsewhere).
+  const domain = domainOf(email);
   if (requireHd && (typeof claims.hd !== 'string' || claims.hd.toLowerCase() !== domain))
     return { ok: false, reason: 'hd_mismatch' };
-  const name = typeof claims.name === 'string' && claims.name.trim() ? claims.name.trim() : email.split('@')[0]!;
   return { ok: true, email, name, sub };
 }
 

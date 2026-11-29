@@ -7,10 +7,10 @@ import { Button } from '@/shared/ui/button';
 import { errorText } from '@/shared/lib/errors';
 
 const ERRORS: Record<string, string> = {
-  not_invited: 'This email has not been invited yet. Please ask your college admin.',
-  removed: 'Your access has ended. Please contact your college admin.',
-  domain_not_allowed: 'Please sign in with your CNLU email address.',
-  hd_mismatch: 'Please sign in with your CNLU email address.',
+  not_invited: 'This email is not on the list of people who may sign in. Ask the NYAAI team to add you.',
+  removed: 'Your access has ended. Ask the NYAAI team if this is a mistake.',
+  domain_not_allowed: 'This email is not on the list of people who may sign in. Try your college email address.',
+  hd_mismatch: 'Please sign in with your college email address.',
   email_unverified: 'Google has not verified this email address.',
   expired: 'The sign-in took too long. Please try again.',
   google_failed: 'Google sign-in did not finish. Please try again.',
@@ -58,7 +58,7 @@ export function LoginPage() {
     <main className="grid min-h-dvh place-items-center px-4">
       <div className="w-full max-w-sm rounded-card border border-border bg-surface p-6">
         <h1 className="mb-1 text-center text-2xl font-semibold">NYAAI</h1>
-        <p className="mb-6 text-center text-sm text-muted">Sign in with your CNLU email</p>
+        <p className="mb-6 text-center text-sm text-muted">Sign in with your Google account</p>
 
         {error && (
           <p role="alert" className="mb-4 rounded-control bg-flag-yellow-bg px-3 py-2 text-sm text-flag-yellow">

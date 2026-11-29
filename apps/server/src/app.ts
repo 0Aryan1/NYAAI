@@ -35,6 +35,7 @@ import { requireAuth, requireRole } from './middleware/auth.ts';
 import { requireCsrf } from './auth/csrf.ts';
 import { teacherLimit } from './middleware/rate-limit.ts';
 import { GoogleSignIn } from './auth/google.ts';
+import { listsInUse } from './auth/access.ts';
 import type {
   BuildJobData,
   CheckJobData,
@@ -110,7 +111,8 @@ export function createApp({ config, logger, pool, redis, queues, search, storage
           config.GOOGLE_CLIENT_ID,
           config.GOOGLE_CLIENT_SECRET,
           `${config.WEB_ORIGIN}/api/v1/auth/google/callback`,
-          config.GOOGLE_SKIP_HD_CHECK ? undefined : config.ALLOWED_EMAIL_DOMAINS[0],
+          // The picker is limited to a college's domain only when sign-in is by domain alone, not by email list.
+          config.GOOGLE_SKIP_HD_CHECK || listsInUse(config) ? undefined : config.ALLOWED_EMAIL_DOMAINS[0],
           config.SESSION_SECRET,
         )
       : null;

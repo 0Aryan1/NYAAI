@@ -156,6 +156,17 @@ describe.skipIf(!up)('library gaps and trusted-source lookup (integration)', () 
         role,
       ]);
     }
+    // A run that died before its clean-up leaves its "Pelican Herd" judgment behind, and the Kanoon step would then skip
+    // this run's as the same case. The name is made up and used only here, so earlier runs' copies are cleared first.
+    const stale = (
+      await owner.query<{ id: string }>(
+        "select id from sources where title like 'Pelican Herd v% Harbour Board %' and url like 'https://indiankanoon.org/doc/%'",
+      )
+    ).rows.map((r) => r.id);
+    if (stale.length) {
+      await owner.query('delete from review_queue where ref_id = any($1)', [stale]);
+      await owner.query('delete from sources where id = any($1)', [stale]);
+    }
     deps = {
       library,
       voyage: fakeVoyage,

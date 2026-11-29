@@ -60,6 +60,25 @@ describe('config', () => {
     expect(() => parseConfig({ ...base, NODE_ENV: 'production' })).toThrow(/ANTHROPIC_API_KEY[\s\S]*GOOGLE_CLIENT_ID/);
   });
 
+  it('needs someone who may sign in, in production: an email list or a domain', () => {
+    const prod = {
+      ...base,
+      NODE_ENV: 'production',
+      ANTHROPIC_API_KEY: 'a',
+      VOYAGE_API_KEY: 'v',
+      INDIAN_KANOON_TOKEN: 'k',
+      GOOGLE_CLIENT_ID: 'g',
+      GOOGLE_CLIENT_SECRET: 's',
+    };
+    expect(() => parseConfig(prod)).toThrow(/ALLOWED_EMAILS or ALLOWED_EMAIL_DOMAINS is required/);
+    expect(parseConfig({ ...prod, ALLOWED_EMAILS: 'Teacher@Gmail.com, x@outlook.com' }).ALLOWED_EMAILS).toEqual([
+      'teacher@gmail.com',
+      'x@outlook.com',
+    ]);
+    expect(parseConfig({ ...prod, ADMIN_EMAILS: 'boss@gmail.com' }).PILOT_COLLEGE_NAME).toBe('NYAAI Pilot');
+    expect(parseConfig({ ...prod, ALLOWED_EMAIL_DOMAINS: 'cnlu.ac.in' }).ALLOWED_EMAILS).toEqual([]);
+  });
+
   it('splits comma lists', () => {
     expect(parseConfig({ ...base, FEATURE_FLAGS: 'coach, web_search' }).FEATURE_FLAGS).toEqual(['coach', 'web_search']);
   });
