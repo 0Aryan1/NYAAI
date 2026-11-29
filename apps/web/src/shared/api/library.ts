@@ -1,6 +1,9 @@
-/** The library team's screens: judgments, uploads, gaps, topics, old → new law, wrong-fact reports. */
+/** The library team's screens: judgments, law texts, uploads, gaps, topics, old → new law, wrong-fact reports. */
 import {
   GapLookupResponse,
+  JobStarted,
+  LawText,
+  LawTextList,
   LawMapping,
   LawMappingList,
   LibraryGap,
@@ -31,6 +34,15 @@ export const libraryApi = {
   sameCase: ({ id, same }: { id: string; same: boolean }) =>
     call<void>('POST', `/library/judgments/${id}/same-case`, { body: { same } }),
   setCaseStatus: (id: string, body: SetCaseStatus) => call<void>('POST', `/library/judgments/${id}/status`, { body }),
+  lawTexts: () => call('GET', '/library/law-texts', { parse: (v) => LawTextList.parse(v) }),
+  lawText: (id: string) => call('GET', `/library/law-texts/${id}`, { parse: (v) => LawText.parse(v) }),
+  approveLawText: (id: string) => call<void>('POST', `/library/law-texts/${id}/approve`),
+  lawTextChecked: (id: string) => call<void>('POST', `/library/law-texts/${id}/checked`),
+  reloadLawText: (id: string) => call('POST', `/library/law-texts/${id}/reload`, { parse: (v) => JobStarted.parse(v) }),
+  /** Any shared source (a law text or a judgment) leaves the library, with her reason; it can be put back. */
+  retireSource: ({ id, reason }: { id: string; reason: string }) =>
+    call<void>('POST', `/library/sources/${id}/retire`, { body: { reason } }),
+  restoreSource: (id: string) => call<void>('POST', `/library/sources/${id}/restore`),
   /** A judgment PDF as the request body; its details travel in the query string. */
   uploadJudgment: (query: UploadJudgmentQuery, file: File) => {
     const params = new URLSearchParams();
@@ -78,6 +90,9 @@ export const libraryKeys = {
   reviewJudgments: ['review', 'judgments'] as const,
   reviewJudgment: (id: string) => ['review', 'judgment', id] as const,
   uploadStatus: (jobId: string) => ['review', 'upload', jobId] as const,
+  lawTextsAll: ['review', 'lawTexts'] as const,
+  lawTexts: ['review', 'lawTexts', 'list'] as const,
+  lawText: (id: string) => ['review', 'lawTexts', 'one', id] as const,
   gapsAll: ['review', 'gaps'] as const,
   gaps: (state: string) => ['review', 'gaps', state] as const,
   topicCasesAll: ['review', 'topics'] as const,

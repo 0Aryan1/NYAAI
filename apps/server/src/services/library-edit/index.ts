@@ -30,6 +30,7 @@ interface GapRow {
   attempts: LibraryGap['attempts'];
   leads: LibraryGap['leads'];
   loaded_source_ids: string[];
+  loaded_sources: LibraryGap['loadedSources'];
   note: string | null;
   first_seen_at: Date;
   last_seen_at: Date;
@@ -37,7 +38,9 @@ interface GapRow {
 }
 
 const GAP_COLUMNS = `id, question, kind, act_name, act_year, case_name, asks, teachers, state, attempts, leads, loaded_source_ids, note,
-  first_seen_at, last_seen_at, last_lookup_at`;
+  first_seen_at, last_seen_at, last_lookup_at,
+  (select coalesce(json_agg(json_build_object('id', s.id, 'type', s.type, 'title', s.title, 'status', s.status) order by s.title), '[]')
+     from sources s where s.id = any(library_gaps.loaded_source_ids)) as loaded_sources`;
 
 const toGap = (r: GapRow): LibraryGap =>
   LibraryGap.parse({
@@ -53,6 +56,7 @@ const toGap = (r: GapRow): LibraryGap =>
     attempts: r.attempts,
     leads: r.leads,
     loadedSourceIds: r.loaded_source_ids,
+    loadedSources: r.loaded_sources,
     note: r.note,
     firstSeenAt: r.first_seen_at.toISOString(),
     lastSeenAt: r.last_seen_at.toISOString(),

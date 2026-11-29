@@ -7,7 +7,7 @@ import type pg from 'pg';
 import { cleanPages, missingSections, splitStatute, type StatuteChunk } from '@nyaai/legal';
 import type { IngestStage } from '@nyaai/shared';
 import type { Storage } from '../storage/index.ts';
-import { extractPages, fetchOriginal } from './extract.ts';
+import { extractPages, fetchOriginal, type Fetched } from './extract.ts';
 import { sha256 } from '../../lib/hash.ts';
 
 export interface IngestDeps {
@@ -16,6 +16,8 @@ export interface IngestDeps {
   /** Progress for the chip that started it (ingest.progress). */
   progress?: (stage: IngestStage) => Promise<void> | void;
   allowFile?: boolean;
+  /** Read the stored original instead of fetching it again (a reload after a reader fix): same file, same hash. */
+  fromStorage?: boolean;
 }
 
 export type IngestResult =
@@ -39,6 +41,7 @@ interface SourceRow {
   origin: string;
   title: string;
   url: string | null;
+  storage_key: string | null;
   act_name: string | null;
   act_year: number | null;
 }
@@ -49,7 +52,7 @@ export async function ingestSource(sourceId: string, deps: IngestDeps): Promise<
 
   const src = (
     await library.query<SourceRow>(
-      'select id, college_id, type, origin, title, url, act_name, act_year from sources where id = $1',
+      'select id, college_id, type, origin, title, url, storage_key, act_name, act_year from sources where id = $1',
       [sourceId],
     )
   ).rows[0];
@@ -59,7 +62,10 @@ export async function ingestSource(sourceId: string, deps: IngestDeps): Promise<
 
   // 1. Fetch, hash, store; stop if this exact document is already in the library.
   await progress('reading');
-  const original = await fetchOriginal(src.url, { allowFile: deps.allowFile });
+  const original =
+    deps.fromStorage && src.storage_key
+      ? storedOriginal(await storage.get(src.storage_key), src.storage_key)
+      : await fetchOriginal(src.url, { allowFile: deps.allowFile });
   const hash = sha256(original.bytes);
   const twin = (
     await library.query<{ id: string }>('select id from sources where origin = $1 and content_hash = $2 and id <> $3', [
@@ -226,4 +232,10 @@ async function insertChunk(
     ],
   );
   return r.rows[0]!.id;
+}
+
+/** An original kept in storage, read back as if fetched: its kind comes from the key's extension. */
+function storedOriginal(bytes: Uint8Array, key: string): Fetched {
+  const ext = key.endsWith('.pdf') ? 'pdf' : key.endsWith('.html') ? 'html' : 'txt';
+  return { bytes, ext, contentType: ext === 'pdf' ? 'application/pdf' : ext === 'html' ? 'text/html' : 'text/plain' };
 }

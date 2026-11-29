@@ -47,6 +47,7 @@ import { slidesRouter } from './api/slides.ts';
 import { coursesRouter } from './api/courses.ts';
 import type { Storage } from './services/storage/index.ts';
 import { lecturesRouter } from './api/lectures.ts';
+import { lawTextsRouter } from './api/law-texts.ts';
 import { reviewRouter } from './api/review.ts';
 
 const REQUEST_ID = /^[A-Za-z0-9-]{8,64}$/;
@@ -134,6 +135,7 @@ export function createApp({ config, logger, pool, redis, queues, search, storage
     notesRouter(queues?.ingest, storage),
     lecturesRouter(queues?.build, queues?.learn),
     reviewRouter(),
+    lawTextsRouter(queues?.ingest),
     reportsRouter(),
     topicsReviewRouter(),
     mappingsRouter(queues?.ops),

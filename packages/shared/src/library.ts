@@ -57,6 +57,8 @@ export const LibraryGap = z.object({
   attempts: z.array(GapAttempt),
   leads: z.array(GapLead),
   loadedSourceIds: z.array(z.uuid()),
+  /** What the lookups loaded, to open on the editor's desks (a removed one is still listed, with its status). */
+  loadedSources: z.array(z.object({ id: z.uuid(), type: z.string(), title: z.string(), status: z.string() })),
   note: z.string().nullable(),
   firstSeenAt: z.string(),
   lastSeenAt: z.string(),
@@ -405,3 +407,62 @@ export const LawMapping = z.object({
 export type LawMapping = z.infer<typeof LawMapping>;
 export const LawMappingList = z.object({ mappings: z.array(LawMapping), unsigned: z.number().int() });
 export type LawMappingList = z.infer<typeof LawMappingList>;
+
+/**
+ * Law texts: Acts and the Constitution, for the library editor to check (LIB-1 "new and live-lookup sources").
+ * `missingSections`: whole section numbers between 1 and the last that the library does not hold (a reading fault,
+ * or sections printed only in a footnote); worked out from the sections held, so it is always current.
+ */
+export const LawTextStatus = z.enum(['processing', 'provisional', 'live', 'needs_review', 'retired']);
+
+/** GET /library/law-texts */
+export const LawTextList = z.object({
+  lawTexts: z.array(
+    z.object({
+      id: z.uuid(),
+      type: z.enum(['act', 'constitution']),
+      title: z.string(),
+      actName: z.string().nullable(),
+      actYear: z.number().int().nullable(),
+      origin: z.string(),
+      status: LawTextStatus,
+      /** Sections (or Articles) held, counting each once. */
+      sections: z.number().int(),
+      missingSections: z.array(z.number().int()),
+      /** Nothing left to do: approved, or (official and live) sampled by the editor. */
+      checked: z.boolean(),
+      /** A gap lookup loaded it by itself (which Act and edition was picked is not yet confirmed by a person). */
+      loadedByLookup: z.boolean(),
+      fetchedAt: z.string().nullable(),
+      /** Why it was removed, for a removed one. */
+      note: z.string().nullable(),
+    }),
+  ),
+});
+export type LawTextList = z.infer<typeof LawTextList>;
+export type LawTextItem = LawTextList['lawTexts'][number];
+
+/** GET /library/law-texts/:id */
+export const LawText = LawTextList.shape.lawTexts.element.extend({
+  url: z.string().nullable(),
+  sectionList: z.array(
+    z.object({
+      chunkId: z.uuid(),
+      /** "56", "2A", or an Article number. */
+      number: z.string().nullable(),
+      title: z.string(),
+      chapter: z.string().nullable(),
+      repealed: z.boolean(),
+      text: z.string(),
+    }),
+  ),
+});
+export type LawText = z.infer<typeof LawText>;
+
+/** POST /library/sources/:id/retire: a wrong source leaves the library (search, topics); it can be put back. */
+export const RetireSource = z.object({ reason: z.string().trim().min(3).max(500) });
+export type RetireSource = z.infer<typeof RetireSource>;
+
+/** A job started for the editor (a reload, a lookup, a load): she can follow it by the source's status. */
+export const JobStarted = z.object({ jobId: z.string() });
+export type JobStarted = z.infer<typeof JobStarted>;

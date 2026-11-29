@@ -99,6 +99,10 @@ export const router = createBrowserRouter([
             lazy: async () => ({ Component: (await import('@/features/library/MappingsPage')).MappingsPage }),
           },
           {
+            path: 'library/law-texts',
+            lazy: async () => ({ Component: (await import('@/features/library/LawTextsPage')).LawTextsPage }),
+          },
+          {
             path: 'library/topics',
             lazy: async () => ({ Component: (await import('@/features/library/TopicsReviewPage')).TopicsReviewPage }),
           },

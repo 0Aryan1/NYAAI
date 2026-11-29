@@ -93,3 +93,7 @@ export function useGapLookup(g: LibraryGap, onWatching: (on: boolean) => void) {
   }, [watching, g]);
   return { lookup, watching: !!watching, message, setMessage };
 }
+
+/** Where the editor checks a source the lookup loaded: the judgments desk or the law texts desk. */
+export const sourceLink = (s: { id: string; type: string }) =>
+  s.type === 'judgment' ? `/library?judgment=${s.id}` : `/library/law-texts?source=${s.id}`;

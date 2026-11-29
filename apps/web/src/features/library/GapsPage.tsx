@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { PROVIDER, useGapLookup, WATCH_EVERY_MS } from './gap-lookup';
+import { PROVIDER, sourceLink, useGapLookup, WATCH_EVERY_MS } from './gap-lookup';
 import { CheckCircle2, ExternalLink, Loader2, RotateCw, SearchX, Undo2, Users } from 'lucide-react';
 import type { LibraryGap } from '@nyaai/shared';
 import { api, queryKeys } from '@/shared/api/client';
@@ -12,6 +12,7 @@ import { Pill } from '@/shared/ui/pill';
 import { EmptyState, ListSkeleton, LoadError } from '@/shared/ui/states';
 import { Tabs } from '@/shared/ui/tabs';
 import { formatDate, formatDateTime } from '@/shared/lib/format';
+import { Link } from 'react-router';
 import { errorText } from '@/shared/lib/errors';
 
 type Show = 'waiting' | 'answered' | 'all';
@@ -116,10 +117,24 @@ function GapCard({ g, show, onWatching }: { g: LibraryGap; show: Show; onWatchin
           </ul>
         </details>
       )}
-      {g.loadedSourceIds.length > 0 && (
-        <p className="mt-3 text-sm text-muted">
-          {g.loadedSourceIds.length} source(s) loaded by the lookup, waiting for your review in Library.
-        </p>
+      {g.loadedSources.length > 0 && (
+        <div className="mt-3 text-sm">
+          <p className="text-muted">Loaded by the lookup, to check:</p>
+          <ul className="mt-1 space-y-0.5">
+            {g.loadedSources.map((s) => (
+              <li key={s.id}>
+                <Link to={sourceLink(s)} className="text-accent hover:underline">
+                  {s.title}
+                </Link>
+                <span className="text-muted">
+                  {' '}
+                  · {s.type === 'judgment' ? 'Judgment' : s.type === 'constitution' ? 'Constitution' : 'Act'}
+                  {s.status === 'retired' ? ', removed' : s.status === 'live' ? ', approved' : ''}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
       {g.note && <p className="mt-3 text-sm text-muted">Note: {g.note}</p>}
 

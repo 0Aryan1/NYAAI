@@ -18,7 +18,7 @@ There is no SQL in route files. The only exceptions are sign-in (`src/auth`) and
 - **Signed-in user:** every other path needs one. This is one gate in `app.ts`, so a new router is protected without being listed anywhere. An unknown path gives 401 to a signed-out caller, and 404 once signed in.
 - **Changes:** every change (POST, PATCH, DELETE) needs the CSRF token header (`x-csrf-token`, double-submit).
 - **Rate limit:** each user is limited per minute (`RATE_LIMIT_PER_MIN`).
-- **`/library/*`:** editors and admins only, again one gate in `app.ts`. Routers narrow this to editors only where only an editor may act: review, topics, mappings, reports.
+- **`/library/*`:** editors and admins only, again one gate in `app.ts`. Routers narrow this to editors only where only an editor may act: review, law texts, topics, mappings, reports.
 - **Consent:** teachers who have withdrawn consent are refused anything that sends their work to an outside service (`requireConsent`, `CONSENT_REQUIRED`).
 
 **Paths.** Resources are plural nouns (`/lectures/:id`). An action that is not a plain create or update is a named sub-resource, and these are the only ones: `/retry`, `/taught`, `/verify`, `/restore`, `/download`, `/export`, `/add`, `/leave-out`, `/lookup`, `/sign`, `/resolve`, `/roles-checked`, `/approve`, `/same-case`, `/status`, `/confirm`, `/withdraw`, `/finish`, `/delete-data`, `/export-data`.
@@ -139,6 +139,10 @@ Each answer carries `nextCursor`, which is null on the last page. The cursor is 
 | POST           | /library/uploads/judgment · GET /library/uploads/:jobId                | Upload a judgment PDF (202) · its progress |
 | GET            | /library/judgments (paged) · /library/judgments/:id                    | Judgments to review · one judgment         |
 | PATCH          | /library/paragraphs/:id                                                | Correct a paragraph's role                 |
+| GET            | /library/law-texts · /library/law-texts/:id                            | Acts and the Constitution to check · one   |
+| POST           | /library/law-texts/:id/approve · /checked                              | Approve a lookup's text · sampled          |
+| POST           | /library/law-texts/:id/reload                                          | Read the stored original again (202)       |
+| POST           | /library/sources/:id/retire · /restore                                 | Remove a wrong source · put it back        |
 | POST           | /library/judgments/:id/roles-checked · /approve · /same-case · /status | The review checks                          |
 | GET            | /library/topics                                                        | Leading cases of each topic                |
 | POST · DELETE  | /library/topics/:conceptId/cases/:sourceId[/confirm]                   | Confirm · undo · put back · remove         |

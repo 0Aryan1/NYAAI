@@ -34,6 +34,7 @@ const gap: LibraryGap = {
     },
   ],
   loadedSourceIds: [],
+  loadedSources: [],
   note: null,
   firstSeenAt: '2026-11-20T10:00:00.000Z',
   lastSeenAt: '2026-11-25T10:00:00.000Z',

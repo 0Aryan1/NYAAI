@@ -220,3 +220,10 @@ See [BRD §12](specs/BRD.md). Copy items here as they become actionable.
 - [ ] Library editor screens still missing (found 2026-11-29, see memory.md): Acts and the Constitution to check and approve, with missing section numbers (LIB-1: "new and live-lookup sources"; Sale of Goods and Hindu Succession are stuck "not yet reviewed"); add an Act from an India Code link; retire a wrong source; finish again a source stuck in "processing"; add or rename topics
 - [ ] Admin screen (ACC-8, Must): invite teachers and remove access; today the admin sees only Prepare and there is no admin API
 - [ ] When AI credits are back: time 3–4 real builds with the research stage and set BUILD_TIMEOUT_MIN from them (today 8; builds before the research stage took 1.7–2.8 min)
+
+## Library editor complete (2026-11-29; 4 batches, tests and journeys green after each)
+
+- [x] Batch 1: law texts desk (`/library/law-texts`): Acts and the Constitution with missing section numbers worked out from the sections held, approve a lookup's text, mark an official one sampled, load again from the stored original (keeps a not-yet-reviewed text as it is), remove with a reason and put back (as not yet reviewed); gap cards link to what their lookup loaded
+- [ ] Batch 2: add law from India Code by name or a link; labelling failure no longer leaves a source stuck; "Finish again"; remove a wrong judgment
+- [ ] Batch 3: topic coverage (every topic rated Empty / Partial / Covered) and topic editing (new topic, rename, key sections, leading cases)
+- [ ] Batch 4: library home (one to-do overview, LIB-1 "one queue"); judgments move to `/library/judgments`

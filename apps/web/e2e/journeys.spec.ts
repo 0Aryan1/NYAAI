@@ -353,6 +353,17 @@ test.describe.serial('teacher journeys', () => {
     await page.getByRole('button', { name: 'Yes, remove' }).click();
     await expect(page.getByRole('listitem').filter({ hasText: 'E2E test row' })).toHaveCount(0);
 
+    // LIB-1: the law texts desk (Acts and the Constitution): the list, and one text with its sections.
+    await page.getByRole('link', { name: 'Law texts' }).click();
+    await expect(page.getByRole('heading', { name: 'Law texts', level: 1 })).toBeVisible();
+    await page.getByRole('tab', { name: /Done/ }).click();
+    const firstText = page.getByRole('navigation', { name: 'Law texts' }).getByRole('listitem').first();
+    if (await firstText.getByRole('button').count()) {
+      await firstText.getByRole('button').click();
+      await expect(page.getByRole('region', { name: 'Sections' })).toBeVisible();
+    }
+    await axe(page, 'Library: law texts');
+
     // Back as the teacher: the answer is on her line.
     await page.context().clearCookies();
     await page.goto('/login');

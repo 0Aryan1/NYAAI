@@ -188,9 +188,25 @@ export function ingestProcessor(deps: IngestProcessorDeps) {
         });
       }
       if (!sourceId) throw new Error('ingest.source needs a source id');
-      const split = await ingestSource(sourceId, { library, storage: deps.storage, progress });
+      // A source already loaded is being read again (the editor's "Load again"): read the stored original, and keep
+      // a text a lookup loaded "not yet reviewed" until she approves it (as `pnpm library reload` does).
+      const before = (
+        await library.query<{ status: string; storage_key: string | null }>(
+          'select status, storage_key from sources where id = $1',
+          [sourceId],
+        )
+      ).rows[0];
+      const split = await ingestSource(sourceId, {
+        library,
+        storage: deps.storage,
+        progress,
+        fromStorage: !!before?.storage_key,
+      });
       if (split.kind === 'duplicate') return split;
-      return { ...split, ...(await finishSource(sourceId, finishDeps)) };
+      return {
+        ...split,
+        ...(await finishSource(sourceId, { ...finishDeps, provisional: before?.status === 'provisional' })),
+      };
     };
 
     try {

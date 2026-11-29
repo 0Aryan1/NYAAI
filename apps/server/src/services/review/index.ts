@@ -215,12 +215,71 @@ export async function approveJudgment(c: pg.PoolClient, id: string): Promise<voi
       'VALIDATION_FAILED',
       'First say whether this is the same case as the one already in the library.',
     );
-  const s = await c.query("update sources set status = 'live' where id = $1 and status = 'provisional' returning id", [
-    id,
-  ]);
-  if (!s.rowCount) throw new AppError('NOT_FOUND', 'That judgment is not waiting for approval.');
+  await approveSource(c, id, ['judgment'], 'That judgment is not waiting for approval.');
+}
+
+/**
+ * A source the editor has checked goes from provisional ("not yet reviewed") to live, with its paragraphs or
+ * sections, and its review item is closed. Only sources of the given types: each desk approves its own.
+ */
+export async function approveSource(c: pg.PoolClient, id: string, types: string[], notWaiting: string): Promise<void> {
+  const s = await c.query(
+    "update sources set status = 'live' where id = $1 and status = 'provisional' and type::text = any($2) returning id",
+    [id, types],
+  );
+  if (!s.rowCount) throw new AppError('NOT_FOUND', notWaiting);
   await approveSourceChunks(c, id);
   await resolveQueueItem(c, id, 'provisional_source', { action: 'approved' });
+}
+
+/**
+ * A wrong source leaves the library: wrong Act or edition, a damaged copy, not a judgment at all. Its text leaves
+ * search and the topic views at once (they read only sources that are not retired); lectures already built keep the
+ * exact words they cite. Every open review item for it is closed, with her reason (shown on the Removed list).
+ */
+export async function retireSource(c: pg.PoolClient, id: string, reason: string): Promise<void> {
+  const s = await c.query(
+    `update sources set status = 'retired', maybe_same_as = null
+      where id = $1 and visibility = 'shared' and status <> 'retired' returning id`,
+    [id],
+  );
+  if (!s.rowCount) throw new AppError('NOT_FOUND', 'That source is not in the library.');
+  await retireSourceChunks(c, id);
+  // The reason is kept on a review item of its own (open ones are closed with it too), so it can be shown later.
+  await resolveQueueItem(c, id, null, { action: 'removed', reason });
+  await c.query(
+    `insert into review_queue (college_id, kind, ref_id, priority, state, resolved_at, resolution, assignee_id)
+     values (global_college(), 'provisional_source', $1, 3, 'resolved', now(), $2::jsonb, app_user())`,
+    [id, JSON.stringify({ action: 'removed', reason })],
+  );
+}
+
+/**
+ * Puts a removed source back, as "not yet reviewed": the editor approves it again, so nothing returns to lectures
+ * unchecked. A chunk missing the labels a source of its kind needs goes back to "needs review", as at loading.
+ */
+export async function restoreSource(c: pg.PoolClient, id: string): Promise<void> {
+  const s = await c.query(
+    `update sources set status = 'provisional'
+      where id = $1 and visibility = 'shared' and status = 'retired' and content_hash not like 'pending:%' returning id`,
+    [id],
+  );
+  if (!s.rowCount) throw new AppError('NOT_FOUND', 'That source was not removed.');
+  await c.query(
+    `update chunks set status = case
+        when (source_type = 'act' and (act_name is null or section is null))
+          or (source_type = 'constitution' and article is null)
+          or (source_type = 'judgment' and kind <> 'headnote' and (court is null or decided_on is null or para_no is null))
+        then 'needs_review'::lib_status else 'provisional'::lib_status end
+      where source_id = $1 and status = 'retired'`,
+    [id],
+  );
+  await c.query(
+    `insert into review_queue (college_id, kind, ref_id, priority)
+     select global_college(), 'provisional_source', $1, 2
+      where not exists (select 1 from review_queue where ref_id = $1 and kind = 'provisional_source' and state in ('open', 'in_progress'))`,
+    [id],
+  );
 }
 
 /**
