@@ -15,7 +15,9 @@ export default async function globalSetup() {
     cwd: root,
     stdio: 'inherit',
   });
-  const worker = spawn('pnpm', ['--filter', '@nyaai/server', 'exec', 'tsx', 'src/main.worker.ts'], {
+  // The worker as built for production with E2E_BUILT=1 (like the API in playwright.config.ts), else from source.
+  const run = process.env.E2E_BUILT === '1' ? ['node', 'dist/main.worker.js'] : ['tsx', 'src/main.worker.ts'];
+  const worker = spawn('pnpm', ['--filter', '@nyaai/server', 'exec', ...run], {
     cwd: root,
     env: { ...process.env, ...serverEnv },
     stdio: 'inherit',

@@ -30,8 +30,15 @@ const PROVIDER_KEYS = ['ANTHROPIC_API_KEY', 'VOYAGE_API_KEY', 'INDIAN_KANOON_TOK
 const Schema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
-    APP_ROLE: z.enum(['api', 'worker']).default('api'),
+    /** Which process this is: the API, the worker, or both in one (a single small server, `main.all.ts`). */
+    APP_ROLE: z.enum(['api', 'worker', 'all']).default('api'),
+    /** The API's port; hosts that set `PORT` (Render, Heroku-style) are read too. */
     API_PORT: z.coerce.number().int().positive().default(4000),
+    /**
+     * How many proxies sit in front of the API (Express `trust proxy`): 1 locally and behind one load balancer; 2 behind
+     * a CDN and a reverse proxy (Cloudflare, then Caddy). Rate limits use the visitor's IP only when this is right.
+     */
+    TRUST_PROXY: z.coerce.number().int().min(0).max(5).default(1),
     WEB_ORIGIN: z.url().default('http://localhost:5173'),
     LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
 
@@ -177,7 +184,7 @@ export class ConfigError extends Error {
 
 /** Parses an env record. Pure, so it is testable without touching process.env. */
 export function parseConfig(env: Record<string, string | undefined>): Config {
-  const result = Schema.safeParse(env);
+  const result = Schema.safeParse({ ...env, API_PORT: env.API_PORT ?? env.PORT });
   if (!result.success) {
     throw new ConfigError(result.error.issues.map((i) => `${i.path.join('.') || '(root)'} ${i.message}`));
   }

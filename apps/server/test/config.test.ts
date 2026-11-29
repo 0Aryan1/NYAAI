@@ -23,6 +23,15 @@ describe('config', () => {
     expect(missingProviderKeys(c)).toEqual(['ANTHROPIC_API_KEY', 'VOYAGE_API_KEY', 'INDIAN_KANOON_TOKEN']);
   });
 
+  it("reads a host's PORT when API_PORT is not set, the proxy hops, and the all-in-one role", () => {
+    expect(parseConfig({ ...base, PORT: '10000' }).API_PORT).toBe(10000);
+    expect(parseConfig({ ...base, PORT: '10000', API_PORT: '4100' }).API_PORT).toBe(4100);
+    expect(parseConfig(base).TRUST_PROXY).toBe(1);
+    expect(parseConfig({ ...base, TRUST_PROXY: '2' }).TRUST_PROXY).toBe(2);
+    expect(() => parseConfig({ ...base, TRUST_PROXY: '9' })).toThrow(ConfigError);
+    expect(parseConfig({ ...base, APP_ROLE: 'all' }).APP_ROLE).toBe('all');
+  });
+
   it('names the missing variable', () => {
     const { DATABASE_URL: _omit, ...rest } = base;
     try {

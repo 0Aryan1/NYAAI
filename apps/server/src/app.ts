@@ -78,7 +78,7 @@ export function createApp({ config, logger, pool, redis, queues, search, storage
   const app = express();
   const production = config.NODE_ENV === 'production';
   app.disable('x-powered-by');
-  app.set('trust proxy', 1);
+  app.set('trust proxy', config.TRUST_PROXY);
 
   app.use(
     pinoHttp({

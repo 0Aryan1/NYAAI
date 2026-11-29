@@ -14,7 +14,7 @@ Outside services: Claude (Sonnet, Haiku), Voyage (embeddings, rerank), Indian Ka
 Explore answer calls them from the API.
 ```
 
-- **3 runtime parts:** the web app, the API and the worker (one codebase, `main.api.ts` and `main.worker.ts`).
+- **3 runtime parts:** the web app, the API and the worker (one codebase, `main.api.ts` and `main.worker.ts`; `main.all.ts` runs both in one process on a single small server). Production runs the esbuild bundle (`dist/`) with plain node.
 - **3 stores:** Postgres holds the truth. Redis (queues, live events) and object storage (uploaded files, exports) can be rebuilt or fetched again.
 - **One door per outside service:** `services/llm-gateway` (Claude), `services/voyage`, `services/storage` (S3), `services/kanoon`, `services/web-search`; only `services/search` queries chunks. A lint rule enforces it.
 
@@ -35,11 +35,11 @@ infra/              docker-compose (local); cloud set-up later
 
 ## Environments
 
-| Env                    | Web            | API + worker    | Postgres                               | Redis                   | Files                      |
-| ---------------------- | -------------- | --------------- | -------------------------------------- | ----------------------- | -------------------------- |
-| Local                  | Vite dev :5173 | tsx watch :4000 | docker `pgvector/pgvector:pg17` :54329 | docker `redis:7` :63799 | docker SeaweedFS S3 :19000 |
-| Pilot                  | Vercel         | Render          | Neon                                   | Upstash                 | R2                         |
-| Production (weeks 2–4) | CloudFront     | ECS Fargate     | RDS                                    | ElastiCache             | S3 ap-south-1              |
+| Env                    | Web              | API + worker                                             | Postgres                               | Redis                   | Files                      |
+| ---------------------- | ---------------- | -------------------------------------------------------- | -------------------------------------- | ----------------------- | -------------------------- |
+| Local                  | Vite dev :5173   | tsx watch :4000                                          | docker `pgvector/pgvector:pg17` :54329 | docker `redis:7` :63799 | docker SeaweedFS S3 :19000 |
+| Pilot                  | Cloudflare Pages | EC2 Mumbai (one process: `main.all.ts`, the built image) | Neon                                   | Redis Cloud (free)      | R2                         |
+| Production (weeks 2–4) | CloudFront       | ECS Fargate                                              | RDS                                    | ElastiCache             | S3 ap-south-1              |
 
 ## Core flows (HLD §4)
 

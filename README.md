@@ -57,6 +57,7 @@ Every setting is listed, with its default, in [`.env.example`](.env.example) and
 | Command                               | Does                                                                                                                                                  |
 | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `pnpm dev`                            | web, API and worker, reloading on change                                                                                                              |
+| `pnpm --filter @nyaai/server build`   | the server's production build (`dist/`); `start` runs the API and worker in one process with plain node (see `apps/server/README.md`)                 |
 | `pnpm lint`                           | ESLint and the Prettier check (`pnpm format` fixes formatting)                                                                                        |
 | `pnpm typecheck`                      | TypeScript in every package                                                                                                                           |
 | `pnpm test`                           | unit and integration tests in every package (integration tests need `pnpm db:up`)                                                                     |

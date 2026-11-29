@@ -1,11 +1,24 @@
-# One image, two start commands (HLD principle 6). Build from the repo root:
+# The server image: one image, three ways to run it (HLD principle 6). Build from the repo root:
 #   docker build -f apps/server/Dockerfile -t nyaai-server .
-# Run with APP_ROLE=api or APP_ROLE=worker.
-FROM node:22-slim
-ENV PNPM_HOME=/pnpm PATH=/pnpm:$PATH NODE_ENV=production
+# Run with APP_ROLE=all (API and worker in one process: the pilot), api, or worker. Settings come from the environment
+# (never baked in: .env is excluded by .dockerignore). Builds on x86 and Arm (no native modules).
+
+# 1. Build: install, bundle the server (dist/), and gather its production dependencies only.
+FROM node:22-slim AS build
+ENV PNPM_HOME=/pnpm PATH=/pnpm:$PATH
 RUN npm i -g pnpm@12.21.0
-WORKDIR /app
+WORKDIR /repo
 COPY . .
 RUN pnpm install --frozen-lockfile --filter @nyaai/server...
+RUN pnpm --filter @nyaai/server build
+# The workspace packages are inside dist/ already; this copies the npm packages the bundle loads at run time.
+RUN pnpm --filter @nyaai/server deploy --legacy --prod /out && cp -r apps/server/dist /out/dist
+
+# 2. Run: plain Node, the bundle and its dependencies, as an unprivileged user.
+FROM node:22-slim
+ENV NODE_ENV=production
+WORKDIR /app
+COPY --from=build --chown=node:node /out ./
 USER node
-CMD ["sh", "-c", "pnpm --filter @nyaai/server start:${APP_ROLE:-api}"]
+EXPOSE 4000
+CMD ["sh", "-c", "exec node --enable-source-maps dist/main.${APP_ROLE:-all}.js"]

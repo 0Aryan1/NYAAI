@@ -43,7 +43,11 @@ export default defineConfig({
   },
   webServer: [
     {
-      command: 'pnpm --filter @nyaai/server exec tsx src/main.api.ts',
+      // E2E_BUILT=1 runs the journeys against the production build (pnpm --filter @nyaai/server build first).
+      command:
+        process.env.E2E_BUILT === '1'
+          ? 'pnpm --filter @nyaai/server exec node --enable-source-maps dist/main.api.js'
+          : 'pnpm --filter @nyaai/server exec tsx src/main.api.ts',
       cwd: root,
       env: serverEnv,
       url: `http://localhost:${API_PORT}/api/v1/health`,

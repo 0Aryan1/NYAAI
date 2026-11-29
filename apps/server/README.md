@@ -1,6 +1,6 @@
 # @nyaai/server
 
-The API and the worker. One codebase, two entry points: `src/main.api.ts` (Express, `/api/v1`) and `src/main.worker.ts` (BullMQ jobs). Both read the same settings and use the same services.
+The API and the worker. One codebase, three entry points: `src/main.api.ts` (Express, `/api/v1`), `src/main.worker.ts` (BullMQ jobs), and `src/main.all.ts` (both in one process, for a single small server such as the pilot's). All read the same settings and use the same services; `src/run.ts` starts the parts and stops them in order (the worker first).
 
 ## Folders
 
@@ -32,5 +32,17 @@ pnpm dev                                   # from the root: API, worker and web
 pnpm --filter @nyaai/server dev:api        # the API alone (dev:worker for the worker)
 pnpm --filter @nyaai/server test           # unit + integration (integration skips if the stack is down)
 ```
+
+## Production build
+
+```sh
+pnpm --filter @nyaai/server build          # esbuild bundle in dist/ (our code and the workspace packages)
+pnpm --filter @nyaai/server start          # node dist/main.all.js: API and worker in one process
+pnpm --filter @nyaai/server start:api      # or each part alone (start:worker)
+docker build -f apps/server/Dockerfile -t nyaai-server .   # the image; run with APP_ROLE=all | api | worker
+E2E_BUILT=1 pnpm --filter @nyaai/web e2e   # the browser journeys against the built server
+```
+
+The bundle keeps the server's own npm dependencies external (they load from `node_modules`); only `.env` loading reads a file at start, and it is optional. Settings for hosts: `PORT` is read when `API_PORT` is not set, and `TRUST_PROXY` says how many proxies sit in front (2 behind a CDN and a reverse proxy). CI builds the server and starts it until it answers health.
 
 Tests use fakes for Claude and Voyage (`services/llm-gateway/fake.ts`, `services/voyage/fake.ts`), so they cost nothing and need no network.
