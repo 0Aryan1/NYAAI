@@ -43,13 +43,21 @@ type Panel = 'source' | 'coverage';
 export function StudioPage() {
   const { id = '' } = useParams();
   const qc = useQueryClient();
-  const lecture = useQuery({ queryKey: queryKeys.lecture(id), queryFn: () => api.lecture(id) });
-  // While an edited line is being checked in the background, look again every few seconds.
+  // While the lecture is still building (parts arriving) or an edited line is being checked in the background, look
+  // again every few seconds; live events make it sooner, and this covers a stream that does not get through.
+  const lecture = useQuery({
+    queryKey: queryKeys.lecture(id),
+    queryFn: () => api.lecture(id),
+    refetchInterval: (q) => (q.state.data?.status === 'building' ? 4000 : false),
+  });
+  const building = lecture.data?.status === 'building';
   const slidesQ = useQuery({
     queryKey: queryKeys.slides(id),
     queryFn: () => api.slides(id),
     refetchInterval: (q) =>
-      q.state.data?.slides.some((s) => [...s.lines, ...s.notes].some((l) => l.flagReason === CHECKING)) ? 4000 : false,
+      building || q.state.data?.slides.some((s) => [...s.lines, ...s.notes].some((l) => l.flagReason === CHECKING))
+        ? 4000
+        : false,
   });
   const editor = useSlideEditor(id);
   const online = useOnline();

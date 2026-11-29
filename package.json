@@ -16,10 +16,12 @@
     "db:up": "docker compose -f infra/docker-compose.yml up -d --wait",
     "db:down": "docker compose -f infra/docker-compose.yml down",
     "db:migrate": "pnpm --filter @nyaai/db migrate",
+    "db:roles": "pnpm --filter @nyaai/db roles",
     "db:seed": "pnpm --filter @nyaai/db seed",
     "db:reset": "docker compose -f infra/docker-compose.yml down -v && pnpm db:up && pnpm db:migrate && pnpm db:seed",
     "ingest:source": "pnpm --filter @nyaai/server ingest:source",
     "library": "pnpm --filter @nyaai/server library",
+    "library:copy": "pnpm --filter @nyaai/server library:copy",
     "db:seed:concepts": "pnpm --filter @nyaai/db seed concepts",
     "eval:retrieval": "pnpm --filter @nyaai/server eval:retrieval"
   },

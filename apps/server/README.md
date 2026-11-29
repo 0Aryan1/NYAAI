@@ -40,9 +40,10 @@ pnpm --filter @nyaai/server build          # esbuild bundle in dist/ (our code a
 pnpm --filter @nyaai/server start          # node dist/main.all.js: API and worker in one process
 pnpm --filter @nyaai/server start:api      # or each part alone (start:worker)
 docker build -f apps/server/Dockerfile -t nyaai-server .   # the image; run with APP_ROLE=all | api | worker
+docker run --rm -e DATABASE_URL_MIGRATE=… nyaai-server node scripts/migrate.js   # the migrations, from the image
 E2E_BUILT=1 pnpm --filter @nyaai/web e2e   # the browser journeys against the built server
 ```
 
-The bundle keeps the server's own npm dependencies external (they load from `node_modules`); only `.env` loading reads a file at start, and it is optional. Settings for hosts: `PORT` is read when `API_PORT` is not set, and `TRUST_PROXY` says how many proxies sit in front (2 behind a CDN and a reverse proxy). CI builds the server and starts it until it answers health.
+The bundle keeps the server's own npm dependencies external (they load from `node_modules`); only `.env` loading reads a file at start, and it is optional. Settings for hosts: `PORT` is read when `API_PORT` is not set, and `TRUST_PROXY` says how many proxies sit in front (2 behind a CDN and a reverse proxy). CI builds the server and starts it until it answers health. The build also bundles the migration runner (`dist-scripts/migrate.js`); the image holds it with the SQL files, so a host applies migrations from the image alone. The pilot's deployment (EC2 with Caddy, `infra/aws/`) is in `docs/deploy.md`; `pnpm library:copy` (`scripts/copy-library.ts`) copies the shared library there.
 
 Tests use fakes for Claude and Voyage (`services/llm-gateway/fake.ts`, `services/voyage/fake.ts`), so they cost nothing and need no network.

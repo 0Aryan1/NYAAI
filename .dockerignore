@@ -4,3 +4,4 @@
 .env
 .git
 docs
+**/dist-scripts

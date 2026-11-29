@@ -65,6 +65,8 @@ Every setting is listed, with its default, in [`.env.example`](.env.example) and
 | `pnpm --filter @nyaai/web e2e`        | the browser journeys (Playwright, with accessibility scans; fake AI, no cost)                                                                         |
 | `pnpm db:up` / `pnpm db:down`         | start or stop Postgres, Redis and S3                                                                                                                  |
 | `pnpm db:migrate`                     | apply new migrations (as `nyaai_owner`)                                                                                                               |
+| `pnpm db:roles`                       | a hosted database's app roles, extensions and grants, before its first migrate (the pilot's Neon; see `docs/deploy.md`)                               |
+| `pnpm library:copy --to-env <file>`   | copy the shared library (rows and stored files) to another database and bucket, e.g. the pilot's; `--dry` counts only                                 |
 | `pnpm db:seed`                        | dev colleges and accounts (development only)                                                                                                          |
 | `pnpm db:reset`                       | wipe the local data, migrate and seed again                                                                                                           |
 | `pnpm --filter @nyaai/db schema:pull` | regenerate the Drizzle types from the live schema                                                                                                     |
@@ -86,7 +88,7 @@ packages/checker-rules  the code checks on each line and the coverage rules (pur
 packages/prompts    the prompts, each with an id and a version
 packages/ui         design tokens (colours, type, spacing) shared by the web app
 eval/               accuracy question sets
-infra/              local Docker setup (Postgres, Redis, S3)
+infra/              local Docker setup (Postgres, Redis, S3); aws/: the pilot's server (compose, Caddy, setup and deploy)
 docs/               architecture, API, conventions, rules, tasks, decisions; specs/ holds the BRD, HLD and LLD
 ```
 

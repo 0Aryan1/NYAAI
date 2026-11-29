@@ -1,5 +1,6 @@
 node_modules/
 dist/
+dist-scripts/
 .turbo/
 # Test-coverage reports (generated), at the root of each app or package only: a bare "coverage/" also hid the
 # real source folder apps/server/src/services/coverage.

@@ -15,6 +15,7 @@
     "test": "vitest run",
     "ingest:source": "tsx scripts/ingest-source.ts",
     "library": "tsx scripts/library.ts",
+    "library:copy": "tsx scripts/copy-library.ts",
     "eval:retrieval": "tsx scripts/eval-retrieval.ts"
   },
   "dependencies": {

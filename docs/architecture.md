@@ -41,13 +41,15 @@ infra/              docker-compose (local); cloud set-up later
 | Pilot                  | Cloudflare Pages | EC2 Mumbai (one process: `main.all.ts`, the built image) | Neon                                   | Redis Cloud (free)      | R2                         |
 | Production (weeks 2–4) | CloudFront       | ECS Fargate                                              | RDS                                    | ElastiCache             | S3 ap-south-1              |
 
+Pilot request path: browser → Pages → a Pages Function on `/api/*` (adds a shared secret; the site and API share one address, so cookies and CSRF work as locally) → Caddy on EC2 (HTTPS, refuses requests without the secret) → the server. The build and Studio pages also poll while a build runs, in case the live stream is cut. Runbook: `docs/deploy.md`.
+
 ## Core flows (HLD §4)
 
 F1 sign-in + setup · F2 ingestion · **F3 lecture build** (plan → per-part retrieve → write → C1–C10 → coverage) · F4 Explore · F5 nightly · **F6 Research** · F7 Studio edits · F8 course series · F9 add one-off · F10 style learning · F11 sharing · F12 wrong-fact reports · F13 admin.
 
 ## Data (LLD §3)
 
-44 tables, created by the migrations in `packages/db/migrations` (22 so far, applied in order, never edited once applied). Key tables: `chunks` (text, tsv, `embedding vector(1024)`, legal labels), `citations` (claim → span → checks), `coverage_items`, `law_mappings` (+ items), `case_treatments` + view `case_status_v`.
+44 tables, created by the migrations in `packages/db/migrations` (23 so far, applied in order, never edited once applied). Key tables: `chunks` (text, tsv, `embedding vector(1024)`, legal labels), `citations` (claim → span → checks), `coverage_items`, `law_mappings` (+ items), `case_treatments` + view `case_status_v`.
 
 DB roles: `nyaai_owner` (migrations), `nyaai_app` (API), `nyaai_worker` (jobs), `nyaai_library` (shared library writes). Row-level security keeps colleges and teachers apart: the API runs each request in a transaction as the signed-in user (`req.db`), jobs as the user they act for.
 

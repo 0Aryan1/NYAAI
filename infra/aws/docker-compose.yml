@@ -1,0 +1,65 @@
+# The pilot's API server on one AWS EC2 machine (docs/deploy.md). Two containers:
+#  - server: the API and the worker in one process (APP_ROLE=all), built from apps/server/Dockerfile;
+#  - caddy: HTTPS for API_HOST, forwarding the website's requests to the server.
+# Settings live in /opt/nyaai/.env on the machine (never in git); infra/aws/deploy.sh passes it as --env-file, so
+# API_HOST and PROXY_SECRET reach Caddy and the rest reaches the server. Run through deploy.sh, or by hand:
+#   docker compose --env-file /opt/nyaai/.env -f infra/aws/docker-compose.yml up -d
+name: nyaai
+services:
+  server:
+    build:
+      context: ../..
+      dockerfile: apps/server/Dockerfile
+    image: nyaai-server
+    env_file: ${ENV_FILE:-/opt/nyaai/.env}
+    environment:
+      APP_ROLE: all
+      API_PORT: '4000'
+      # The owner's connection is for migrations only (the migrate service below); the running app never has it.
+      DATABASE_URL_MIGRATE: ''
+    expose: ['4000']
+    restart: unless-stopped
+    stop_grace_period: 30s
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://localhost:4000/api/v1/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+    logging:
+      driver: json-file
+      options: { max-size: 20m, max-file: '5' }
+
+  caddy:
+    image: caddy:2.10.2
+    environment:
+      API_HOST: ${API_HOST:?API_HOST is not set in the env file}
+      PROXY_SECRET: ${PROXY_SECRET:?PROXY_SECRET is not set in the env file}
+    ports: ['80:80', '443:443', '443:443/udp']
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on: [server]
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: '3' }
+
+  # Applies the migrations with the owner's connection: deploy.sh runs it before starting the new server.
+  migrate:
+    image: nyaai-server
+    profiles: [tools]
+    env_file: ${ENV_FILE:-/opt/nyaai/.env}
+    environment:
+      DATABASE_URL_MIGRATE: ${DATABASE_URL_MIGRATE:?DATABASE_URL_MIGRATE is not set in the env file}
+    command: ['node', 'scripts/migrate.js']
+    restart: 'no'
+
+volumes:
+  caddy_data:
+  caddy_config:

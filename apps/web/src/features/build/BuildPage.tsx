@@ -2,8 +2,10 @@
  * The Build screen (BUILD-1, LLD §12.3): the lecture's real steps as the build reports them over live events, the
  * parts written so far, and what to do if it failed. Opens the Studio when the lecture is ready; she may leave the page
  * and the build carries on. The step logic is in `build-progress.ts`.
+ * The lecture is also read again every few seconds while it builds, so the parts count and the move to the Studio
+ * still happen when live events do not get through (a proxy or network that drops the stream).
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, Circle, Loader2 } from 'lucide-react';
@@ -15,6 +17,8 @@ import { BUILD_STEPS, FAILURE_TEXT, initialBuild, reduceBuild, type BuildState }
 import { ErrorText } from '@/shared/ui/error-text';
 import { LoadError } from '@/shared/ui/states';
 
+const BUILD_POLL_MS = 4000;
+
 export function BuildPage() {
   const { lectureId = '' } = useParams();
   const navigate = useNavigate();
@@ -24,7 +28,11 @@ export function BuildPage() {
     queryKey: queryKeys.lecture(lectureId),
     queryFn: () => api.lecture(lectureId),
     enabled: !!lectureId,
+    refetchInterval: (q) => (q.state.data?.status === 'building' ? BUILD_POLL_MS : false),
   });
+  // Seen building on this page: a later "ready" from the polling ends the build here, as build.done would.
+  const sawBuilding = useRef(false);
+  if (lecture.data?.status === 'building') sawBuilding.current = true;
 
   useEventStream((e) => {
     setState((s) => reduceBuild(s, e, lectureId));
@@ -44,9 +52,10 @@ export function BuildPage() {
   const total = state.parts.total ?? saved?.plan?.parts.length ?? null;
   const ready = Math.max(state.parts.ready, saved?.partsDone.length ?? 0);
 
+  const polledDone = sawBuilding.current && saved?.status === 'ready';
   useEffect(() => {
-    if (state.finished) void navigate(`/lectures/${lectureId}`);
-  }, [state.finished, lectureId, navigate]);
+    if (state.finished || polledDone) void navigate(`/lectures/${lectureId}`);
+  }, [state.finished, polledDone, lectureId, navigate]);
 
   const retry = useMutation({
     mutationFn: () => api.retryBuild(lectureId),

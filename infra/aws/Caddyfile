@@ -1,0 +1,33 @@
+# HTTPS in front of the API server on the EC2 machine. Caddy gets and renews the certificate for API_HOST from
+# Let's Encrypt by itself (ports 80 and 443 must be open). API_HOST is your own domain pointed at the Elastic IP, or
+# <elastic-ip-with-dashes>.sslip.io, which needs no domain.
+#
+# Only the website's Cloudflare Pages Function may use the API: it sends X-NYAAI-Proxy with the shared secret, and
+# anything else gets 404 (the health check excepted, for uptime checks). Caddy keeps the X-Forwarded-For the function
+# set (the visitor) and adds the function's own address; the server, with TRUST_PROXY=2, reads the visitor's.
+{
+	servers {
+		trusted_proxies static 0.0.0.0/0 ::/0
+	}
+}
+
+{$API_HOST} {
+	encode zstd gzip
+
+	@website header X-NYAAI-Proxy {$PROXY_SECRET}
+	handle @website {
+		reverse_proxy server:4000 {
+			header_up -X-NYAAI-Proxy
+			# The event stream (/api/v1/events/stream): send each event as it comes.
+			flush_interval -1
+		}
+	}
+
+	handle /api/v1/health {
+		reverse_proxy server:4000
+	}
+
+	handle {
+		respond 404
+	}
+}

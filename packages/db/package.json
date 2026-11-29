@@ -10,6 +10,7 @@
     "typecheck": "tsc -p .",
     "test": "vitest run --passWithNoTests",
     "migrate": "tsx scripts/migrate.ts",
+    "roles": "tsx scripts/roles.ts",
     "seed": "tsx scripts/seed.ts",
     "schema:pull": "drizzle-kit pull && tsx scripts/fix-schema.ts"
   },
