@@ -230,3 +230,9 @@ See [BRD §12](specs/BRD.md). Copy items here as they become actionable.
 - [ ] Expert: work the Coverage list (2026-11-29: 0 of 55 topics covered, because no leading case is confirmed yet; 53 partial; Lokpal and Lokayuktas and Damages (tort) empty)
 - [ ] Topics: delete a topic created by mistake (not built: a topic may be named in course plans and lectures; rename it instead)
 - [x] Batch 4: library home at `/library` (LIB-1 "one queue"): one card per desk with what waits there (reports, law texts, judgments, topics, gaps, old → new law, and anything still loading), urgent first (overdue reports, missing sections, empty topics, a stuck load); judgments moved to `/library/judgments` (old `/library?judgment=` links still open the judgment); the topic rating is one shared rule (`topicRating`) for the home and the Coverage list
+
+## Pagination end to end (2026-11-29; keyset cursors, "Show more", 3 batches)
+
+- [x] Batch 1: foundation: keyset helper (`keysetFrom`, `keysetSql`, `keysetOf` in `apps/server/src/lib/page.ts`, tested on Postgres with ties, mixed directions and rows added between pages), `PageQuery`, migration 0022 (an index for every list order; `sources.missing_sections` stored when an Act is read, backfilled), web `usePagedList`, `ShowMore`, `mapPages`, `withQuery`, `useDebounced`
+- [ ] Batch 2: the library editor's lists (judgments, law texts, gaps, reports, mappings, topic cases, topic coverage; pickers become server searches; the home counts in SQL)
+- [ ] Batch 3: the teacher's lists (notes, research runs, courses, Explore topics; slide versions and a lecture's reports capped); offset helpers removed

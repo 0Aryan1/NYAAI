@@ -41,16 +41,16 @@ There is no SQL in route files. The only exceptions are sign-in (`src/auth`) and
 
 Every error has the same shape: `{ error: { code, message, details?, traceId } }` (`ApiError` in `packages/shared/src/errors.ts`).
 
-**Paging.** These lists grow, so they are paged with `?cursor=&limit=`:
+**Lists (paging).** Every list that grows is paged end to end by **keyset**, never by offset (`lib/page.ts`: `keysetFrom`, `keysetSql`, `keysetOf`):
 
-- `/library/judgments`
-- `/library/law-texts`
-- `/library/gaps`
-- `/library/reports`
-- `/research`
-- `/notes`
+- **Ask:** `?cursor=&limit=` (`PageQuery` in `packages/shared/src/responses.ts`). No cursor gives the first page; `limit` defaults to 50, at most 100.
+- **Answer:** the rows and `nextCursor` (null on the last page). The cursor is opaque: it holds the last row's sort values, and a cursor that is not ours is refused (400).
+- **Order:** each list names its order as non-null sort keys ending in a unique `id`, with an index that matches it (migration 0022). A page costs the same at row 50 and row 50,000, and a row added between two pages never repeats or shifts one.
+- **Filters, search and counts are the server's:** tabs and `q` are query parameters applied before paging, and tab counts come back as `counts` on every page. The web never filters or counts a paged list.
+- **The web** shows the first page and a "Show more" button (`usePagedList`, `ShowMore`).
+- **Not paged:** a single document's paragraphs or sections (read start to end), and lists bounded by nature: a course's units, a lecture's slides and coverage, a topic map, suggestions, a run's questions, India Code results.
 
-Each answer carries `nextCursor`, which is null on the last page. The cursor is opaque. A first request without a cursor returns the first page: 200 rows by default (100 for research), at most 500.
+The lists move from the earlier offset cursor to keyset in the library-editor and teacher batches (`docs/tasks.md`); each list's parameters are in its row below.
 
 **Long work** (building a lecture, research, reading a file, lookups) is a background job. The endpoint answers 202 and the page follows progress:
 

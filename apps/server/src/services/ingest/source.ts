@@ -132,9 +132,11 @@ export async function ingestSource(sourceId: string, deps: IngestDeps): Promise<
       await client.query('delete from chunks where id = any($1)', [gone]);
     }
     removed = existing.size;
+    // The section numbers missing between 1 and the last are kept with it, for the law-texts list (0022).
     await client.query(
-      "update sources set content_hash = $2, storage_key = $3, fetched_at = now(), status = 'processing' where id = $1",
-      [src.id, hash, key],
+      `update sources set content_hash = $2, storage_key = $3, fetched_at = now(), status = 'processing',
+              missing_sections = $4 where id = $1`,
+      [src.id, hash, key, src.type === 'act' ? missingSections(units) : []],
     );
     await client.query('commit');
   } catch (err) {
