@@ -363,6 +363,12 @@ test.describe.serial('teacher journeys', () => {
       await expect(page.getByRole('region', { name: 'Sections' })).toBeVisible();
     }
     await axe(page, 'Library: law texts');
+    // Adding a law text: the panel opens with India Code search and a pasted link (nothing is loaded here).
+    await page.getByRole('button', { name: 'Add' }).click();
+    await expect(page.getByRole('heading', { name: 'Add a law text' })).toBeVisible();
+    await page.getByRole('tab', { name: 'Paste a link' }).click();
+    await expect(page.getByLabel(/Link to the official copy/)).toBeVisible();
+    await axe(page, 'Library: add a law text');
 
     // Back as the teacher: the answer is on her line.
     await page.context().clearCookies();

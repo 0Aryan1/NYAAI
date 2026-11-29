@@ -9,10 +9,11 @@
  * Runs as the editor (RLS).
  */
 import type pg from 'pg';
-import { missingSections } from '@nyaai/legal';
-import type { LawText, LawTextItem, LawTextList } from '@nyaai/shared';
+import { libraryActName, missingSections, sameAct } from '@nyaai/legal';
+import type { AddFromIndiaCode, IndiaCodeCandidates, LawText, LawTextItem, LawTextList } from '@nyaai/shared';
+import type { IndiaCode } from '../india-code/index.ts';
 import { AppError } from '../../errors.ts';
-import { approveSource, resolveQueueItem } from './index.ts';
+import { approveSource, REMOVED_NOTE, resolveQueueItem } from './index.ts';
 
 const LAW_TYPES = ['act', 'constitution'];
 
@@ -38,8 +39,7 @@ const COLUMNS = `s.id, s.type, s.title, s.act_name, s.act_year, s.origin, s.stat
   exists (select 1 from review_queue q where q.ref_id = s.id and q.kind = 'provisional_source'
             and q.state in ('open', 'in_progress')) as open_review,
   exists (select 1 from library_gaps g where s.id = any(g.loaded_source_ids)) as by_lookup,
-  (select q.resolution->>'reason' from review_queue q where q.ref_id = s.id and q.resolution->>'action' = 'removed'
-     order by q.resolved_at desc limit 1) as removed_reason`;
+  ${REMOVED_NOTE} as removed_reason`;
 
 function toItem(r: Row): LawTextItem {
   const numbers = [...new Set(r.numbers ?? [])];
@@ -56,7 +56,7 @@ function toItem(r: Row): LawTextItem {
     checked: r.status === 'live' && !r.open_review,
     loadedByLookup: r.by_lookup,
     fetchedAt: r.fetched_at?.toISOString() ?? null,
-    note: r.status === 'retired' ? r.removed_reason : null,
+    note: r.removed_reason,
   };
 }
 
@@ -135,4 +135,82 @@ export async function assertReloadable(c: pg.PoolClient, id: string): Promise<vo
   if (s.status === 'retired') throw new AppError('VALIDATION_FAILED', 'Put it back first, then load it again.');
   if (!s.storage_key)
     throw new AppError('VALIDATION_FAILED', 'Its original file is not stored, so it cannot be read again.');
+}
+
+interface HeldAct {
+  id: string;
+  title: string;
+  act_name: string | null;
+  status: LawTextItem['status'];
+}
+
+/** The Acts the library holds (not removed), to say which India Code results it already has. */
+async function heldActs(c: pg.PoolClient): Promise<HeldAct[]> {
+  return (
+    await c.query<HeldAct>(
+      "select id, title, act_name, status from sources where type = 'act' and visibility = 'shared' and status <> 'retired'",
+    )
+  ).rows;
+}
+
+const heldFor = (held: HeldAct[], title: string) =>
+  held.find((h) => sameAct(h.title, title) || (!!h.act_name && sameAct(h.act_name, libraryActName(title)))) ?? null;
+
+/**
+ * Central Acts on India Code whose title has her words, newest first, each marked if the library already holds it.
+ * Only the words of a name reach India Code (the service strips anything else).
+ */
+export async function findOnIndiaCode(c: pg.PoolClient, indiaCode: IndiaCode, q: string): Promise<IndiaCodeCandidates> {
+  const [found, held] = await Promise.all([indiaCode.findCentralActs(q), heldActs(c)]);
+  return {
+    candidates: found
+      .sort((a, b) => (b.year ?? 0) - (a.year ?? 0) || a.title.localeCompare(b.title))
+      .map((a) => {
+        const h = heldFor(held, a.title);
+        return {
+          itemId: a.itemId,
+          title: a.title,
+          year: a.year,
+          actNumber: a.actNumber,
+          repealed: a.repealed,
+          pageUrl: a.pageUrl,
+          held: h ? { id: h.id, title: h.title, status: h.status } : null,
+        };
+      }),
+  };
+}
+
+/**
+ * The Act she chose on India Code becomes a library source waiting to load (the worker reads its official English PDF;
+ * a person chose it, so it goes live like a course pack's Acts). Refused when the library already holds the Act or
+ * India Code has no English PDF for it. Returns the new source's id.
+ */
+export async function addFromIndiaCode(c: pg.PoolClient, indiaCode: IndiaCode, act: AddFromIndiaCode): Promise<string> {
+  const held = heldFor(await heldActs(c), act.title);
+  if (held) throw new AppError('ALREADY_IN_LIBRARY', `The library already holds ${held.title}.`, { sourceId: held.id });
+  const pdf = await indiaCode.englishPdf(act.itemId);
+  if (!pdf) throw new AppError('VALIDATION_FAILED', 'India Code has no English copy of this Act to load.');
+  return (
+    await c.query<{ id: string }>(
+      `insert into sources (college_id, visibility, type, origin, title, act_name, act_year, url, content_hash)
+       values (global_college(), 'shared', 'act', 'india_code', $1, $2, $3, $4, 'pending:' || gen_random_uuid())
+       returning id`,
+      [act.title, libraryActName(act.title), act.year, pdf],
+    )
+  ).rows[0]!.id;
+}
+
+/** "Finish again" is for a source of the shared library left in "processing" with its text already split. */
+export async function assertFinishable(c: pg.PoolClient, id: string): Promise<void> {
+  const s = (
+    await c.query<{ status: string; chunks: number }>(
+      `select s.status, (select count(*)::int from chunks k where k.source_id = s.id) as chunks
+         from sources s where s.id = $1 and s.visibility = 'shared'`,
+      [id],
+    )
+  ).rows[0];
+  if (!s) throw new AppError('NOT_FOUND', 'That source is not in the library.');
+  if (s.status !== 'processing') throw new AppError('VALIDATION_FAILED', 'That source has already finished loading.');
+  if (!s.chunks)
+    throw new AppError('VALIDATION_FAILED', 'Its text was never read, so there is nothing to finish. Load it again.');
 }

@@ -1,12 +1,13 @@
 /**
  * Library editor: law texts, the Acts and the Constitution (LIB-1 "new and live-lookup sources"). For each one she
  * sees the sections held and any missing, approves a text a gap lookup loaded by itself, marks an official one as
- * sampled, reads it again from its stored original after a fix, or removes a wrong one.
+ * sampled, reads it again from its stored original after a fix, finishes one that stopped loading, removes a wrong one,
+ * and adds an Act from India Code or a link.
  */
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router';
-import { AlertTriangle, Check, ExternalLink, RefreshCw, Search, ShieldCheck, Undo2 } from 'lucide-react';
+import { AlertTriangle, Check, ExternalLink, FilePlus, RefreshCw, Search, ShieldCheck, Undo2 } from 'lucide-react';
 import type { LawText } from '@nyaai/shared';
 import { api, queryKeys } from '@/shared/api/client';
 import { formatDate } from '@/shared/lib/format';
@@ -16,6 +17,8 @@ import { ErrorText } from '@/shared/ui/error-text';
 import { Pill } from '@/shared/ui/pill';
 import { LoadError, Skeleton, SlowNote } from '@/shared/ui/states';
 import { Tabs } from '@/shared/ui/tabs';
+import { AddLawText } from './AddLawText';
+import { FinishAgain } from './FinishAgain';
 import { RemoveSource } from './RemoveSource';
 import {
   checkQuestion,
@@ -88,6 +91,7 @@ export function LawTextsPage() {
   const [q, setQ] = useState('');
   // "Load again" in progress: the time it was asked and the load time before it, to know when the new one landed.
   const [reloading, setReloading] = useState<{ since: number; before: string | null } | null>(null);
+  const [adding, setAdding] = useState(false);
   const all = useMemo(() => list.data?.lawTexts ?? [], [list.data]);
   const shown = useMemo(() => filterLawTexts(all, filter, q), [all, filter, q]);
   const current = selected ?? shown[0]?.id ?? null;
@@ -108,10 +112,19 @@ export function LawTextsPage() {
   const detail = useQuery({
     queryKey: queryKeys.lawText(current ?? ''),
     queryFn: () => api.lawText(current!),
-    enabled: !!current,
-    refetchInterval: reloading ? 3000 : false,
+    enabled: !!current && !adding,
+    // While it loads (a new text, a reload, a finish), the page follows it by itself.
+    refetchInterval: (query) => (reloading || query.state.data?.status === 'processing' ? 3000 : false),
   });
   const t = detail.data;
+  // When a text finishes loading, the list learns its sections and status.
+  const [lastStatus, setLastStatus] = useState<string | null>(null);
+  useEffect(() => {
+    if (!t) return;
+    if (lastStatus === 'processing' && t.status !== 'processing')
+      void qc.invalidateQueries({ queryKey: queryKeys.lawTexts });
+    setLastStatus(t.status);
+  }, [t, lastStatus, qc]);
   useEffect(() => {
     if (!reloading || !t) return;
     const landed = t.status !== 'processing' && t.fetchedAt !== reloading.before;
@@ -133,6 +146,8 @@ export function LawTextsPage() {
   const select = (id: string | null) => {
     for (const m of [approve, sampled, restore, reload]) m.reset();
     setReloading(null);
+    setAdding(false);
+    setLastStatus(null);
     setSelected(id);
   };
   const counts = lawCounts(all);
@@ -142,7 +157,13 @@ export function LawTextsPage() {
     <div className="flex h-full">
       <nav aria-label="Law texts" className="flex w-80 shrink-0 flex-col border-r border-border bg-surface">
         <div className="space-y-3 border-b border-border p-4">
-          <h1 className="text-lg font-semibold tracking-tight">Law texts</h1>
+          <div className="flex items-center justify-between">
+            <h1 className="text-lg font-semibold tracking-tight">Law texts</h1>
+            <Button size="sm" onClick={() => setAdding(true)} aria-pressed={adding}>
+              <FilePlus className="size-4" aria-hidden />
+              Add
+            </Button>
+          </div>
           <label className="relative block">
             <span className="sr-only">Find a law text</span>
             <Search className="pointer-events-none absolute left-2.5 top-2.5 size-4 text-muted" aria-hidden />
@@ -191,10 +212,10 @@ export function LawTextsPage() {
               <button
                 type="button"
                 onClick={() => select(x.id)}
-                aria-current={x.id === current ? 'true' : undefined}
+                aria-current={x.id === current && !adding ? 'true' : undefined}
                 className={cn(
                   'w-full rounded-control px-3 py-2.5 text-left',
-                  x.id === current ? 'bg-accent/10' : 'hover:bg-bg',
+                  x.id === current && !adding ? 'bg-accent/10' : 'hover:bg-bg',
                 )}
               >
                 <span className="line-clamp-2 text-sm font-medium leading-snug">{x.title}</span>
@@ -220,7 +241,9 @@ export function LawTextsPage() {
       </nav>
 
       <main className="relative min-w-0 flex-1 overflow-y-auto bg-bg px-6 py-8 lg:px-10">
-        {!t ? (
+        {adding ? (
+          <AddLawText onAdded={(id) => select(id)} />
+        ) : !t ? (
           detail.isLoading ? (
             <div role="status" aria-label="Opening the law text" className="mx-auto max-w-3xl space-y-4">
               <Skeleton className="h-8 w-3/4" />
@@ -277,11 +300,16 @@ export function LawTextsPage() {
               </section>
             )}
 
-            {t.status === 'processing' && (
-              <p role="status" className="rounded-control bg-flag-grey-bg px-3 py-2 text-sm">
-                {reloading ? 'Reading it again from the stored original…' : 'Still loading. This takes a minute.'}
-              </p>
-            )}
+            {t.status === 'processing' &&
+              (reloading || t.sectionList.length === 0 ? (
+                <p role="status" className="rounded-control bg-flag-grey-bg px-3 py-2 text-sm">
+                  {reloading
+                    ? 'Reading it again from the stored original…'
+                    : 'Loading it now: reading the official copy and its sections. This takes a minute or two.'}
+                </p>
+              ) : (
+                <FinishAgain id={t.id} what="law text" />
+              ))}
 
             {t.missingSections.length > 0 && t.status !== 'retired' && (
               <section

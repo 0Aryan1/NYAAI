@@ -62,6 +62,7 @@ export function ingestErrorCode(err: unknown): string {
 
 const JOBS = new Set([
   'ingest.source',
+  'ingest.finish',
   'ingest.kanoon',
   'ingest.lookup',
   'ingest.judgment',
@@ -186,6 +187,15 @@ export function ingestProcessor(deps: IngestProcessorDeps) {
           storage: deps.storage,
           cacheDays: deps.cacheDays,
         });
+      }
+      if (job.name === 'ingest.finish') {
+        // The editor's "Finish again" on a source left in "processing" (its split is stored; stages 5–7 run again).
+        // A source a gap lookup loaded stays "not yet reviewed", as when the lookup finishes it.
+        if (!sourceId) throw new Error('ingest.finish needs a source id');
+        const byLookup = (
+          await library.query('select 1 from library_gaps where $1 = any(loaded_source_ids) limit 1', [sourceId])
+        ).rowCount;
+        return finishSource(sourceId, { ...finishDeps, provisional: !!byLookup });
       }
       if (!sourceId) throw new Error('ingest.source needs a source id');
       // A source already loaded is being read again (the editor's "Load again"): read the stored original, and keep

@@ -1,7 +1,8 @@
 /**
  * Asking the labeller again about "not sure" paragraphs (`relabelSource`, `pnpm library relabel`), as the library
  * role, with a stand-in labeller: only 'unknown' paragraphs are asked, status and embeddings stay, and a judgment
- * whose labels the editor checked is left alone. Creates its own shared judgments and removes them afterwards.
+ * whose labels the editor checked is left alone. And finishing a judgment when the labeller fails: its paragraphs are
+ * "not sure" and it is still finished, never left in "processing". Creates its own shared judgments and removes them.
  */
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
@@ -9,9 +10,9 @@ import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Gateway } from '../../src/services/llm-gateway/index.ts';
-import { relabelSource } from '../../src/services/ingest/finish.ts';
+import { finishSource, relabelSource } from '../../src/services/ingest/finish.ts';
 import { noUsage } from '../../src/services/usage/index.ts';
-import { sharedLibraryId } from '../helpers.ts';
+import { fakeVoyage, sharedLibraryId } from '../helpers.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 try {
@@ -119,5 +120,58 @@ describe.skipIf(!up)('relabelSource (integration)', () => {
     expect(r).toEqual({ kind: 'skipped', reason: 'labels_checked' });
     expect(asked).toEqual([]);
     expect((await roles(checked)).map((c) => c.para_role)).toEqual(['facts', 'unknown', 'unknown', 'unknown']);
+  });
+
+  it('finishes a judgment when the labeller fails: paragraphs "not sure", searchable, not left loading', async () => {
+    const stuck = randomUUID();
+    const globalId = await sharedLibraryId(owner);
+    await owner.query(
+      `insert into sources (id, college_id, visibility, type, origin, title, court, decided_on, content_hash, status)
+       values ($1, $2, 'shared', 'judgment', 'indian_kanoon', $3, 'Supreme Court of India', '1978-01-25', $4, 'processing')`,
+      [stuck, globalId, `Labeller Down v. Union ${tag}`, `rl-down-${stuck}`],
+    );
+    for (let i = 1; i <= 2; i++)
+      await owner.query(
+        `insert into chunks (college_id, visibility, source_id, source_type, status, seq, kind, para_no, para_no_source,
+                             opinion, court, decided_on, header, text, content_hash)
+         values ($1, 'shared', $2, 'judgment', 'processing', $3::int, 'paragraph', $3::text, 'court', 'majority', 'Supreme Court of India',
+                 '1978-01-25', $4, $5, $6)`,
+        [
+          globalId,
+          stuck,
+          String(i),
+          `Labeller Down › para ${i}`,
+          `Paragraph ${i} of the case.`,
+          `rl-down-${stuck}-${i}`,
+        ],
+      );
+    const down: Gateway = {
+      run: async () => {
+        throw new Error('credit balance is too low');
+      },
+    };
+    try {
+      const r = await finishSource(stuck, {
+        library,
+        voyage: fakeVoyage,
+        gateway: down,
+        usage: noUsage,
+        embedModel: 'voyage-law-2',
+      });
+      expect(r).toMatchObject({ labelled: 0, embedded: 2, status: 'provisional' });
+      const rows = (
+        await owner.query<{ para_role: string; status: string; embedded: boolean }>(
+          'select para_role, status, embedding is not null as embedded from chunks where source_id = $1 order by seq',
+          [stuck],
+        )
+      ).rows;
+      expect(rows).toEqual([
+        { para_role: 'unknown', status: 'provisional', embedded: true },
+        { para_role: 'unknown', status: 'provisional', embedded: true },
+      ]);
+    } finally {
+      await owner.query('delete from review_queue where ref_id = $1', [stuck]);
+      await owner.query('delete from sources where id = $1', [stuck]);
+    }
   });
 });

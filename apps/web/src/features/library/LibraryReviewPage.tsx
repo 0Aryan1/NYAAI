@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router';
-import { Check, CircleHelp, ExternalLink, FilePlus, Search, ShieldCheck } from 'lucide-react';
+import { Check, CircleHelp, ExternalLink, FilePlus, Search, ShieldCheck, Undo2 } from 'lucide-react';
 import type { ParaRole } from '@nyaai/shared';
 import { api, queryKeys } from '@/shared/api/client';
 import { caseStatusLabel, isAdverseStatus } from '@/shared/lib/labels';
@@ -27,6 +27,8 @@ import {
 } from './review';
 import { formatDate } from '@/shared/lib/format';
 import { ErrorText } from '@/shared/ui/error-text';
+import { FinishAgain } from './FinishAgain';
+import { RemoveSource } from './RemoveSource';
 import { UploadJudgment } from './UploadJudgment';
 
 /** The three checks that move a judgment to "Done", each with a jump to where it is done. */
@@ -76,7 +78,8 @@ function Checklist({ steps }: { steps: ChecklistStep[] }) {
 
 /**
  * Library editor (LIB-2): for each judgment she confirms whether it is still good law, checks the paragraph labels,
- * and approves a live lookup. Teachers' lectures then rest on her findings.
+ * and approves a live lookup. Teachers' lectures then rest on her findings. A wrong judgment can be removed (and put
+ * back); one that stopped loading can be finished again.
  */
 export function LibraryReviewPage() {
   const qc = useQueryClient();
@@ -100,8 +103,11 @@ export function LibraryReviewPage() {
     queryKey: queryKeys.reviewJudgment(current ?? ''),
     queryFn: () => api.reviewJudgment(current!),
     enabled: !!current && !adding,
+    // A judgment still loading (an upload, a lookup, "Finish again") is followed until it has finished.
+    refetchInterval: (query) => (query.state.data?.status === 'processing' ? 4000 : false),
   });
   const refresh = () => void qc.invalidateQueries({ queryKey: queryKeys.reviewAll });
+  const restore = useMutation({ mutationFn: api.restoreSource, onSuccess: refresh });
   const setRole = useMutation({
     mutationFn: ({ chunkId, role }: { chunkId: string; role: ParaRole }) => api.setParagraphRole(chunkId, role),
     onSuccess: refresh,
@@ -121,7 +127,7 @@ export function LibraryReviewPage() {
   });
   // Opening another judgment clears the last one's failed save: it was about that judgment, not this one.
   const select = (id: string | null) => {
-    for (const m of [setRole, checked, approve, sameCase]) m.reset();
+    for (const m of [setRole, checked, approve, sameCase, restore]) m.reset();
     setSelected(id);
   };
   const j = detail.data;
@@ -162,6 +168,7 @@ export function LibraryReviewPage() {
             { value: 'todo', label: 'To check', count: counts.todo },
             { value: 'done', label: 'Done', count: counts.done },
             { value: 'all', label: 'All', count: counts.all },
+            { value: 'removed', label: 'Removed', count: counts.removed },
           ]}
         />
         <ul className="min-h-0 flex-1 relative overflow-y-auto p-2">
@@ -179,7 +186,11 @@ export function LibraryReviewPage() {
           )}
           {list.isSuccess && shown.length === 0 && (
             <li className="p-3 text-sm text-muted">
-              {filter === 'todo' ? 'Nothing left to check.' : 'No judgments here.'}
+              {filter === 'todo'
+                ? 'Nothing left to check.'
+                : filter === 'removed'
+                  ? 'Nothing removed.'
+                  : 'No judgments here.'}
             </li>
           )}
           {shown.map((x) => (
@@ -202,7 +213,9 @@ export function LibraryReviewPage() {
                   {x.decidedOn?.slice(0, 4)} · {originLabel(x.origin, x.scanned)}
                 </span>
                 <span className="mt-1 block text-xs">
-                  {todo(x) ? (
+                  {x.status === 'retired' ? (
+                    <span className="text-muted">Removed</span>
+                  ) : todo(x) ? (
                     <span className="text-flag-yellow">Still to do: {stillToDo(x).join(' · ')}</span>
                   ) : (
                     <span
@@ -225,7 +238,7 @@ export function LibraryReviewPage() {
       <main className="min-w-0 flex-1 relative overflow-y-auto bg-bg px-6 py-8 lg:px-10">
         {adding ? (
           <UploadJudgment
-            judgments={all}
+            judgments={all.filter((x) => x.status !== 'retired')}
             onDone={(id) => {
               select(id);
               setAdding(false);
@@ -344,10 +357,24 @@ export function LibraryReviewPage() {
             )}
 
             <ErrorText
-              error={setRole.error ?? checked.error ?? approve.error ?? sameCase.error}
+              error={setRole.error ?? checked.error ?? approve.error ?? sameCase.error ?? restore.error}
               fallback="That was not saved. Try again."
             />
-            <Checklist steps={checklistSteps(j)} />
+            {j.status === 'retired' && (
+              <section className="rounded-card border border-border bg-surface p-5">
+                <h3 className="font-semibold">Removed from the library</h3>
+                <p className="mt-1 text-sm text-muted">
+                  {j.note ? `Why: ${j.note}. ` : ''}Teachers do not find it. Putting it back makes it “not yet reviewed”
+                  until you approve it again.
+                </p>
+                <Button className="mt-4" disabled={restore.isPending} onClick={() => restore.mutate(j.id)}>
+                  <Undo2 className="size-4" aria-hidden />
+                  Put it back
+                </Button>
+              </section>
+            )}
+            {j.status === 'processing' && <FinishAgain id={j.id} what="judgment" />}
+            {j.status !== 'retired' && <Checklist steps={checklistSteps(j)} />}
 
             <div id="step-status" className="scroll-mt-6">
               <CaseStatusCard judgment={j} step={1} />
@@ -429,6 +456,17 @@ export function LibraryReviewPage() {
                   </p>
                 )}
               </section>
+            )}
+
+            {j.status !== 'retired' && (
+              <RemoveSource
+                id={j.id}
+                what="judgment"
+                onDone={() => {
+                  refresh();
+                  setFilter('removed');
+                }}
+              />
             )}
 
             <section aria-label="Paragraphs">

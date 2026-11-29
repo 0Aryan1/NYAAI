@@ -55,30 +55,34 @@ export function citationsOf(citation: string | null): string[] {
 }
 
 type Item = ReviewJudgmentList['judgments'][number];
-export type Filter = 'todo' | 'done' | 'all';
+export type Filter = 'todo' | 'done' | 'all' | 'removed';
+const removed = (x: Item) => x.status === 'retired';
 /** Still needs the expert: labels, case status, approval of a live lookup, or whether it is a second copy. */
 export const todo = (x: Item) =>
-  !x.rolesChecked || x.caseStatus === 'not_verified' || x.status === 'provisional' || x.maybeSame;
+  !removed(x) && (!x.rolesChecked || x.caseStatus === 'not_verified' || x.status === 'provisional' || x.maybeSame);
 export const stillToDo = (x: Item) =>
   [
+    x.status === 'processing' && 'finish loading',
     x.maybeSame && 'same case?',
     x.caseStatus === 'not_verified' && 'status',
     !x.rolesChecked && 'labels',
     x.status === 'provisional' && 'approval',
   ].filter((t): t is string => !!t);
 
-/** The list as she filtered it: still to do, done, or all; and by words in the title. */
+const inFilter = (x: Item, filter: Filter) =>
+  filter === 'removed' ? removed(x) : !removed(x) && (filter === 'all' || (filter === 'todo' ? todo(x) : !todo(x)));
+
+/** The list as she filtered it: still to do, done, all in the library, or removed; and by words in the title. */
 export function filterJudgments(all: Item[], filter: Filter, q: string): Item[] {
   const words = q.trim().toLowerCase();
-  return all
-    .filter((x) => (filter === 'all' ? true : filter === 'todo' ? todo(x) : !todo(x)))
-    .filter((x) => !words || x.title.toLowerCase().includes(words));
+  return all.filter((x) => inFilter(x, filter)).filter((x) => !words || x.title.toLowerCase().includes(words));
 }
 
 export const reviewCounts = (all: Item[]) => ({
-  todo: all.filter(todo).length,
-  done: all.filter((x) => !todo(x)).length,
-  all: all.length,
+  todo: all.filter((x) => inFilter(x, 'todo')).length,
+  done: all.filter((x) => inFilter(x, 'done')).length,
+  all: all.filter((x) => inFilter(x, 'all')).length,
+  removed: all.filter(removed).length,
 });
 
 export interface ChecklistStep {

@@ -13,6 +13,7 @@ import { Redis } from 'ioredis';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../../src/app.ts';
 import { parseConfig } from '../../src/config.ts';
+import type { IndiaCode } from '../../src/services/india-code/index.ts';
 import { csrfFrom, sharedLibraryId } from '../helpers.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -44,6 +45,35 @@ describe.skipIf(!up)('library editor: law texts (integration)', () => {
   const officialAct = randomUUID(); // loaded from a pack: live, whole
   const gap = randomUUID();
   const jobs: { name: string; data: unknown }[] = [];
+  const stuck = randomUUID(); // a judgment left in "processing" with its paragraphs read
+  const wrongJudgment = randomUUID();
+  const newItem = randomUUID(); // India Code's item for an Act the library does not hold
+  const asked: string[] = [];
+  // India Code, standing in: two Acts named like her words, one the library holds (the lookup Act), one it does not.
+  const indiaCode: IndiaCode = {
+    findCentralActs: async (name) => {
+      asked.push(name);
+      return [
+        {
+          itemId: randomUUID(),
+          title: `The Zebra Crossing Lookup Act ${tag}, 1999`,
+          year: 1999,
+          actNumber: '7',
+          repealed: false,
+          pageUrl: 'https://indiacode.gov.in/handle/1',
+        },
+        {
+          itemId: newItem,
+          title: `The Zebra Stripes Act ${tag}, 2001`,
+          year: 2001,
+          actNumber: '3',
+          repealed: false,
+          pageUrl: 'https://indiacode.gov.in/handle/2',
+        },
+      ];
+    },
+    englishPdf: async (itemId) => (itemId === newItem ? `https://indiacode.gov.in/x/${tag}.pdf` : null),
+  };
 
   beforeAll(async () => {
     owner = new pg.Pool({ connectionString: process.env.DATABASE_URL_MIGRATE, max: 2 });
@@ -94,6 +124,21 @@ describe.skipIf(!up)('library editor: law texts (integration)', () => {
         id,
       ]);
     }
+    for (const [id, status] of [
+      [stuck, 'processing'],
+      [wrongJudgment, 'provisional'],
+    ] as const) {
+      await owner.query(
+        `insert into sources (id, college_id, visibility, type, origin, title, court, decided_on, content_hash, status)
+         values ($1, $2, 'shared', 'judgment', 'indian_kanoon', $3, 'Supreme Court of India', '1999-01-01', $4, $5)`,
+        [id, g, `Zebra v. Crossing ${tag} ${status}`, `ltj-${id}`, status],
+      );
+      await owner.query(
+        `insert into chunks (college_id, visibility, source_id, seq, kind, para_no, opinion, source_type, text, content_hash, status)
+         values ($1, 'shared', $2, 1, 'paragraph', '1', 'majority', 'judgment', 'We hold that zebras may cross.', $3, $4)`,
+        [g, id, `ltjc-${id}`, status],
+      );
+    }
     await owner.query(
       `insert into library_gaps (id, college_id, question_key, question, kind, loaded_source_ids, state)
        values ($1, $2, $3, 'What does the Zebra Crossing Act say?', 'act', $4, 'loaded')`,
@@ -105,7 +150,11 @@ describe.skipIf(!up)('library editor: law texts (integration)', () => {
     if (!owner) return;
     await owner.query('delete from review_queue where ref_id = any($1)', [[lookupAct, officialAct, gap]]);
     await owner.query('delete from library_gaps where id = $1', [gap]);
-    await owner.query('delete from sources where id = any($1)', [[lookupAct, officialAct]]);
+    await owner.query('delete from review_queue where ref_id = any($1)', [[stuck, wrongJudgment]]);
+    await owner.query(`delete from sources where id = any($1) or (origin = 'india_code' and title like $2)`, [
+      [lookupAct, officialAct, stuck, wrongJudgment],
+      `%Zebra Stripes Act ${tag}%`,
+    ]);
     for (const t of ['teacher_profiles', 'invite_allowlist', 'users'])
       await owner.query(`delete from ${t} where college_id = $1`, [college]);
     await owner.query('delete from colleges where id = $1', [college]);
@@ -131,7 +180,7 @@ describe.skipIf(!up)('library editor: law texts (integration)', () => {
       add: async (name: string, data: unknown) => (jobs.push({ name, data }), { id: `job-${jobs.length}` }),
     } as never;
     const agent = request.agent(
-      createApp({ config, logger: pino({ level: 'silent' }), pool: app, redis, queues: { ingest } }),
+      createApp({ config, logger: pino({ level: 'silent' }), pool: app, redis, queues: { ingest }, indiaCode }),
     );
     const login = await agent.post('/api/v1/auth/dev-login').set('x-forwarded-for', ip).send({ email }).expect(204);
     return { agent, csrf: csrfFrom(login) };
@@ -224,5 +273,68 @@ describe.skipIf(!up)('library editor: law texts (integration)', () => {
     expect(back.rows[0]!.n).toBe(4);
     // Putting back something that was not removed is refused.
     await ed.agent.post(`/api/v1/library/sources/${officialAct}/restore`).set('x-csrf-token', ed.csrf).expect(404);
+  });
+
+  it('finds Acts on India Code, marks the one held, loads a new one and refuses one already held', async () => {
+    const ed = await signIn(`ed-${tag}@lt.test`, `10.86.${tag.charCodeAt(0)}.1`);
+    const found = (await ed.agent.get(`/api/v1/library/india-code?q=Zebra ${tag}`).expect(200)).body.candidates;
+    expect(asked.at(-1)).toBe(`Zebra ${tag}`);
+    // Newest first; the Act the library holds says so.
+    expect(found.map((c: { title: string; held: { id: string } | null }) => [c.title, c.held?.id ?? null])).toEqual([
+      [`The Zebra Stripes Act ${tag}, 2001`, null],
+      [`The Zebra Crossing Lookup Act ${tag}, 1999`, lookupAct],
+    ]);
+    await ed.agent.get('/api/v1/library/india-code?q=ab').expect(400);
+
+    const held = await ed.agent
+      .post('/api/v1/library/law-texts/india-code')
+      .set('x-csrf-token', ed.csrf)
+      .send({ itemId: found[1].itemId, title: found[1].title, year: 1999 })
+      .expect(409);
+    expect(held.body.error).toMatchObject({ code: 'ALREADY_IN_LIBRARY', details: { sourceId: lookupAct } });
+
+    const added = await ed.agent
+      .post('/api/v1/library/law-texts/india-code')
+      .set('x-csrf-token', ed.csrf)
+      .send({ itemId: newItem, title: found[0].title, year: 2001 })
+      .expect(202);
+    expect(jobs.at(-1)).toEqual({
+      name: 'ingest.source',
+      data: { sourceId: added.body.sourceId, requestedBy: expect.any(String) },
+    });
+    const row = await owner.query('select title, act_name, act_year, url, status from sources where id = $1', [
+      added.body.sourceId,
+    ]);
+    expect(row.rows[0]).toEqual({
+      title: `The Zebra Stripes Act ${tag}, 2001`,
+      act_name: `Zebra Stripes Act ${tag}`,
+      act_year: 2001,
+      url: `https://indiacode.gov.in/x/${tag}.pdf`,
+      status: 'processing',
+    });
+  });
+
+  it('finishes again only a source left in processing', async () => {
+    const ed = await signIn(`ed-${tag}@lt.test`, `10.87.${tag.charCodeAt(0)}.1`);
+    await ed.agent.post(`/api/v1/library/sources/${lookupAct}/finish`).set('x-csrf-token', ed.csrf).expect(400);
+    const r = await ed.agent.post(`/api/v1/library/sources/${stuck}/finish`).set('x-csrf-token', ed.csrf).expect(202);
+    expect(r.body.jobId).toMatch(/^job-/);
+    expect(jobs.at(-1)).toEqual({ name: 'ingest.finish', data: { sourceId: stuck, requestedBy: expect.any(String) } });
+  });
+
+  it('removes a wrong judgment: it stays listed under Removed with the reason', async () => {
+    const ed = await signIn(`ed-${tag}@lt.test`, `10.88.${tag.charCodeAt(0)}.1`);
+    await ed.agent
+      .post(`/api/v1/library/sources/${wrongJudgment}/retire`)
+      .set('x-csrf-token', ed.csrf)
+      .send({ reason: 'Not the judgment teachers mean' })
+      .expect(204);
+    const list = (await ed.agent.get('/api/v1/library/judgments?limit=500').expect(200)).body.judgments;
+    expect(list.find((x: { id: string }) => x.id === wrongJudgment)).toMatchObject({
+      status: 'retired',
+      note: 'Not the judgment teachers mean',
+    });
+    const one = (await ed.agent.get(`/api/v1/library/judgments/${wrongJudgment}`).expect(200)).body;
+    expect(one).toMatchObject({ status: 'retired', note: 'Not the judgment teachers mean' });
   });
 });

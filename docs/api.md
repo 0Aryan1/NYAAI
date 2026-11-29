@@ -143,6 +143,9 @@ Each answer carries `nextCursor`, which is null on the last page. The cursor is 
 | POST           | /library/law-texts/:id/approve · /checked                              | Approve a lookup's text · sampled          |
 | POST           | /library/law-texts/:id/reload                                          | Read the stored original again (202)       |
 | POST           | /library/sources/:id/retire · /restore                                 | Remove a wrong source · put it back        |
+| POST           | /library/sources/:id/finish                                            | Finish again a source left loading (202)   |
+| GET            | /library/india-code?q=                                                 | Central Acts on India Code, held or not    |
+| POST           | /library/law-texts/india-code                                          | Load the Act she chose (202)               |
 | POST           | /library/judgments/:id/roles-checked · /approve · /same-case · /status | The review checks                          |
 | GET            | /library/topics                                                        | Leading cases of each topic                |
 | POST · DELETE  | /library/topics/:conceptId/cases/:sourceId[/confirm]                   | Confirm · undo · put back · remove         |

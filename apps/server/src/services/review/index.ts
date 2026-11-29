@@ -50,7 +50,20 @@ export async function reopenQueueItem(c: pg.PoolClient, refId: string, kind: Que
   );
 }
 
-/** Every shared judgment, in a fixed order (by title): one never jumps down the list once she has worked on it. */
+/**
+ * Why a removed source was removed: the editor's reason, or that it was a second copy of a case already held. Null for
+ * a source that is not removed. A SQL expression on `s` (the source row).
+ */
+export const REMOVED_NOTE = `case when s.status = 'retired' then (
+    select coalesce(q.resolution->>'reason', case when q.resolution->>'action' = 'same_case'
+                                                   then 'A second copy of a case already in the library' end)
+      from review_queue q where q.ref_id = s.id and q.resolution->>'action' in ('removed', 'same_case')
+     order by q.resolved_at desc limit 1) end`;
+
+/**
+ * Every shared judgment, removed ones included (their own tab), in a fixed order (by title): one never jumps down the
+ * list once she has worked on it.
+ */
 export async function listJudgments(c: pg.PoolClient, page: Page): Promise<ReviewJudgmentList> {
   const tail = pageSql(page, 1);
   const rows = (
@@ -66,12 +79,14 @@ export async function listJudgments(c: pg.PoolClient, page: Page): Promise<Revie
       scanned: boolean;
       case_status: CaseStatus;
       maybe_same: boolean;
+      removed_note: string | null;
     }>(
       `select s.id, s.title, s.court, s.decided_on, s.status, s.roles_sampled, s.origin, s.scanned, cs.status as case_status,
               s.maybe_same_as is not null as maybe_same,
-              (select count(*)::int from chunks k where k.source_id = s.id and k.kind <> 'headnote') as paragraphs
+              (select count(*)::int from chunks k where k.source_id = s.id and k.kind <> 'headnote') as paragraphs,
+              ${REMOVED_NOTE} as removed_note
          from sources s left join case_status_v cs on cs.source_id = s.id
-        where s.type = 'judgment' and s.visibility = 'shared' and s.status <> 'retired'
+        where s.type = 'judgment' and s.visibility = 'shared'
         order by s.title, s.id${tail.sql}`,
       tail.params,
     )
@@ -91,6 +106,7 @@ export async function listJudgments(c: pg.PoolClient, page: Page): Promise<Revie
       scanned: x.scanned,
       caseStatus: x.case_status ?? 'not_verified',
       maybeSame: x.maybe_same,
+      note: x.removed_note,
     })),
   };
 }
@@ -114,8 +130,10 @@ export async function getJudgment(c: pg.PoolClient, id: string): Promise<ReviewJ
       same_title: string | null;
       same_court: string | null;
       same_decided_on: Date | null;
+      removed_note: string | null;
     }>(
       `select s.id, s.title, s.court, s.decided_on, s.url, s.status, s.roles_sampled, s.origin, s.citation, s.scanned, s.expires_at,
+              ${REMOVED_NOTE} as removed_note,
               m.id as same_id, m.title as same_title, m.court as same_court, m.decided_on as same_decided_on
          from sources s left join sources m on m.id = s.maybe_same_as and m.status <> 'retired'
         where s.id = $1 and s.type = 'judgment'`,
@@ -164,6 +182,7 @@ export async function getJudgment(c: pg.PoolClient, id: string): Promise<ReviewJ
     citation: s.citation,
     scanned: s.scanned,
     expiresAt: s.expires_at?.toISOString() ?? null,
+    note: s.removed_note,
     copies: copies.map((x) => ({
       origin: x.origin,
       url: x.url,

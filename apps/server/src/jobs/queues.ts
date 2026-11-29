@@ -8,7 +8,8 @@ import type { JobsOptions } from 'bullmq';
 
 /**
  * ingest.source: one shared-library source (by id); ingest.kanoon: one Indian Kanoon judgment (by tid);
- * ingest.lookup: the trusted-source lookup for one library gap (by id; the question stays in Postgres).
+ * ingest.lookup: the trusted-source lookup for one library gap (by id; the question stays in Postgres);
+ * ingest.finish: stages 5–7 again for a source left in "processing" (by id).
  */
 export interface IngestJobData {
   sourceId?: string;

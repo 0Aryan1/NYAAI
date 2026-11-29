@@ -147,6 +147,8 @@ export const ReviewJudgmentList = z.object({
       caseStatus: CaseStatus,
       /** It may be the same case as another judgment in the library: the editor is asked. */
       maybeSame: z.boolean(),
+      /** Why a removed judgment was removed (null unless removed). */
+      note: z.string().nullable(),
     }),
   ),
   nextCursor: NextCursor,
@@ -166,6 +168,8 @@ export const ReviewJudgment = z.object({
   citation: z.string().nullable(),
   scanned: z.boolean(),
   expiresAt: z.string().nullable(),
+  /** Why it was removed (null unless removed). */
+  note: z.string().nullable(),
   /** Every copy held: the official report's, uploads, and how far each agrees with the text in use. */
   copies: z.array(
     z.object({
@@ -466,3 +470,31 @@ export type RetireSource = z.infer<typeof RetireSource>;
 /** A job started for the editor (a reload, a lookup, a load): she can follow it by the source's status. */
 export const JobStarted = z.object({ jobId: z.string() });
 export type JobStarted = z.infer<typeof JobStarted>;
+
+/** GET /library/india-code?q=: central Acts on India Code whose title has these words, and whether the library holds each. */
+export const IndiaCodeQuery = z.object({ q: z.string().trim().min(3).max(120) });
+export const IndiaCodeCandidates = z.object({
+  candidates: z.array(
+    z.object({
+      itemId: z.uuid(),
+      title: z.string(),
+      year: z.number().int().nullable(),
+      actNumber: z.string().nullable(),
+      repealed: z.boolean(),
+      /** India Code's own page for the Act, for her to look at before loading it. */
+      pageUrl: z.string(),
+      /** The law text already in the library for this Act (not removed), if any. */
+      held: z.object({ id: z.uuid(), title: z.string(), status: LawTextStatus }).nullable(),
+    }),
+  ),
+});
+export type IndiaCodeCandidates = z.infer<typeof IndiaCodeCandidates>;
+export type IndiaCodeCandidate = IndiaCodeCandidates['candidates'][number];
+
+/** POST /library/law-texts/india-code: load the Act she chose (it goes live: a person picked it). 202 + the new source. */
+export const AddFromIndiaCode = z.object({
+  itemId: z.uuid(),
+  title: z.string().trim().min(3).max(300),
+  year: z.number().int().min(1800).max(2100).nullable(),
+});
+export type AddFromIndiaCode = z.infer<typeof AddFromIndiaCode>;

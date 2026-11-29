@@ -3,7 +3,8 @@
  * were written by stages 1–4. Idempotent: labels and embeddings already present are kept.
  *
  * - Label: judgment paragraphs the rules left unlabelled go to `labeller.roles` (Haiku, fixed answers); anything
- *   still unclear stays 'unknown'. Without the labeller they are all 'unknown'; `relabelSource` asks again later.
+ *   still unclear stays 'unknown'. Without the labeller (no key, or it fails) they are 'unknown', and the source is
+ *   still finished; `relabelSource` asks again later.
  * - Embed: Voyage `voyage-law-2` on `header + text`. A section split into children is searched through its
  *   children, so the parent is not embedded (it is still what the writer receives, LLD §7.5).
  * - Gate (LLD §6.6): required labels; official origin → live (plus a "sample this source" item for the library
@@ -17,6 +18,7 @@ import type { IngestStage } from '@nyaai/shared';
 import type { Gateway } from '../llm-gateway/index.ts';
 import type { Voyage } from '../voyage/index.ts';
 import { toVector } from '../voyage/index.ts';
+import { skipOptionalStep } from '../../jobs/deadline.ts';
 import type { UsageSink } from '../usage/index.ts';
 
 const OFFICIAL = new Set(['india_code', 'egazette', 'court_site', 'admin']);
@@ -107,7 +109,16 @@ export async function finishSource(sourceId: string, deps: FinishDeps): Promise<
   const unlabelled = chunks.filter(
     (c) => c.source_type === 'judgment' && c.kind !== 'headnote' && c.para_role === null,
   );
-  const labelled = deps.gateway ? await labelParagraphs(unlabelled, { ...deps, gateway: deps.gateway }) : 0;
+  // Labelling helps but is not one of the checks: if the labeller cannot be reached (an outage, no credits), the
+  // paragraphs it did not answer become 'unknown' below (the safe side) and the source is still finished, so it is
+  // not left invisible in "processing". `pnpm library relabel` asks again later. A job's time limit still stops it.
+  let labelled = 0;
+  if (deps.gateway && unlabelled.length)
+    try {
+      labelled = await labelParagraphs(unlabelled, { ...deps, gateway: deps.gateway });
+    } catch (err) {
+      skipOptionalStep('Labelling the paragraphs', err);
+    }
   // Without the labeller (no key), unplaced paragraphs are honestly 'unknown'.
   for (const c of chunks.filter((c) => c.source_type === 'judgment' && c.kind !== 'headnote' && c.para_role === null)) {
     await library.query("update chunks set para_role = 'unknown' where id = $1", [c.id]);

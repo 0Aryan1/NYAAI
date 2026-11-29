@@ -5,9 +5,11 @@
  * - Search: discover/search/objects with `collection:ACT AND state_name:CENTRAL AND title:"…"` (each section is
  *   also an item, so the ACT collection filter matters).
  * - File: the item's ORIGINAL bundle; the English PDF is `a<year>-<no>.pdf` (`H…pdf` is the Hindi text).
- * Queries carry only an Act name taken from the teacher's own words (LLD §17.6 rule 2).
+ * Queries carry only an Act name taken from the teacher's own words (LLD §17.6 rule 2). A failure is an
+ * ExternalServiceError (the API answers "India Code is not available right now"; a lookup records the attempt).
  */
 import type { ActCandidate } from '@nyaai/legal';
+import { ExternalServiceError } from '../../errors.ts';
 
 export interface IndiaCodeAct extends ActCandidate {
   itemId: string;
@@ -71,11 +73,17 @@ export function createIndiaCode(cfg: IndiaCodeConfig = {}): IndiaCode {
   const doFetch = cfg.fetchImpl ?? fetch;
 
   async function getJson<T>(path: string): Promise<T> {
-    const res = await doFetch(`${base}${path}`, {
-      headers: { accept: 'application/json', 'user-agent': 'NYAAI-library-loader/0.1' },
-      signal: AbortSignal.timeout(45_000),
-    });
-    if (!res.ok) throw new Error(`India Code ${path.split('?')[0]} failed: HTTP ${res.status}`);
+    let res: Response;
+    try {
+      res = await doFetch(`${base}${path}`, {
+        headers: { accept: 'application/json', 'user-agent': 'NYAAI-library-loader/0.1' },
+        signal: AbortSignal.timeout(45_000),
+      });
+    } catch (err) {
+      throw new ExternalServiceError('India Code', `India Code did not answer: ${(err as Error).message}`);
+    }
+    if (!res.ok)
+      throw new ExternalServiceError('India Code', `India Code ${path.split('?')[0]} failed: HTTP ${res.status}`);
     return (await res.json()) as T;
   }
 

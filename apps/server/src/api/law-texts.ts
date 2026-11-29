@@ -8,19 +8,37 @@
  *   POST /library/law-texts/:id/reload     read it again from the stored original (after a reader fix); 202
  *   POST /library/sources/:id/retire       a wrong source leaves the library, with her reason
  *   POST /library/sources/:id/restore      put a removed source back, as not yet reviewed
+ *   POST /library/sources/:id/finish       finish again a source left in "processing" (202)
+ *   GET  /library/india-code?q=            central Acts on India Code, and whether the library holds each
+ *   POST /library/law-texts/india-code     load the Act she chose from India Code (202 + the new source)
+ * "Paste a link" uses POST /library/sources (api/library.ts).
  */
 import express from 'express';
 import type { Queue } from 'bullmq';
 import { z } from 'zod';
-import { JobStarted, LawText, LawTextList, RetireSource } from '@nyaai/shared';
+import {
+  AddFromIndiaCode,
+  CreateSourceResponse,
+  IndiaCodeCandidates,
+  IndiaCodeQuery,
+  JobStarted,
+  LawText,
+  LawTextList,
+  RetireSource,
+} from '@nyaai/shared';
+import type { IndiaCode } from '../services/india-code/index.ts';
+import { deletePendingSource } from '../services/library-edit/index.ts';
 import { AppError } from '../errors.ts';
 import { requireRole } from '../middleware/auth.ts';
 import { enqueueOrUndo } from '../jobs/enqueue.ts';
 import { INGEST_JOB_OPTIONS, type IngestJobData } from '../jobs/queues.ts';
 import { restoreSource, retireSource } from '../services/review/index.ts';
 import {
+  addFromIndiaCode,
   approveLawText,
+  assertFinishable,
   assertReloadable,
+  findOnIndiaCode,
   getLawText,
   listLawTexts,
   markLawTextChecked,
@@ -28,12 +46,66 @@ import {
 
 const Id = z.uuid();
 
-export function lawTextsRouter(ingestQueue: Queue<IngestJobData> | undefined) {
+export function lawTextsRouter(ingestQueue: Queue<IngestJobData> | undefined, indiaCode: IndiaCode | null) {
   const r = express.Router();
   r.use(
-    ['/library/law-texts', '/library/sources/:id/retire', '/library/sources/:id/restore'],
+    [
+      '/library/law-texts',
+      '/library/india-code',
+      '/library/sources/:id/retire',
+      '/library/sources/:id/restore',
+      '/library/sources/:id/finish',
+    ],
     requireRole('library_editor'),
   );
+  const queueOrFail = () => {
+    if (!ingestQueue) throw new AppError('SERVICE_UNAVAILABLE', 'Loading is not available right now.');
+    return ingestQueue;
+  };
+
+  r.get('/library/india-code', async (req, res) => {
+    if (!indiaCode) throw new AppError('SERVICE_UNAVAILABLE', 'India Code is not available right now.');
+    const { q } = IndiaCodeQuery.parse(req.query);
+    res.json(IndiaCodeCandidates.parse(await req.db!((c) => findOnIndiaCode(c, indiaCode, q))));
+  });
+
+  r.post('/library/law-texts/india-code', async (req, res) => {
+    if (!indiaCode) throw new AppError('SERVICE_UNAVAILABLE', 'India Code is not available right now.');
+    const queue = queueOrFail();
+    const body = AddFromIndiaCode.parse(req.body);
+    const sourceId = await req.db!((c) => addFromIndiaCode(c, indiaCode, body));
+    const job = await enqueueOrUndo(
+      () =>
+        queue.add(
+          'ingest.source',
+          { sourceId, requestedBy: req.identity!.userId },
+          { ...INGEST_JOB_OPTIONS, jobId: `ingest.source-${sourceId}` },
+        ),
+      () => req.db!((c) => deletePendingSource(c, sourceId)),
+      'Loading is not available right now. Try again in a minute.',
+      req.log,
+    );
+    res.status(202).json(CreateSourceResponse.parse({ sourceId, jobId: job.id }));
+  });
+
+  r.post('/library/sources/:id/finish', async (req, res) => {
+    const queue = queueOrFail();
+    const id = Id.parse(req.params.id);
+    await req.db!((c) => assertFinishable(c, id));
+    // One finishing job per source at a time: a second click while it runs joins the same job.
+    const job = await enqueueOrUndo(
+      () =>
+        queue.add(
+          'ingest.finish',
+          { sourceId: id, requestedBy: req.identity!.userId },
+          { ...INGEST_JOB_OPTIONS, jobId: `ingest.finish-${id}` },
+        ),
+      async () => {}, // nothing was saved
+      'Loading is not available right now. Try again in a minute.',
+      req.log,
+    );
+    res.status(202).json(JobStarted.parse({ jobId: job.id }));
+  });
 
   r.get('/library/law-texts', async (req, res) => {
     res.json(LawTextList.parse(await req.db!((c) => listLawTexts(c))));
@@ -59,13 +131,13 @@ export function lawTextsRouter(ingestQueue: Queue<IngestJobData> | undefined) {
   });
 
   r.post('/library/law-texts/:id/reload', async (req, res) => {
-    if (!ingestQueue) throw new AppError('SERVICE_UNAVAILABLE', 'Loading is not available right now.');
+    const queue = queueOrFail();
     const id = Id.parse(req.params.id);
     await req.db!((c) => assertReloadable(c, id));
     // The worker splits the stored original again (nothing is fetched) and keeps a not-yet-reviewed text as it is.
     const job = await enqueueOrUndo(
       () =>
-        ingestQueue.add(
+        queue.add(
           'ingest.source',
           { sourceId: id, requestedBy: req.identity!.userId },
           { ...INGEST_JOB_OPTIONS, jobId: `ingest.source-${id}-${Date.now()}` },

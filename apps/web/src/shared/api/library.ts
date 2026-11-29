@@ -1,6 +1,11 @@
 /** The library team's screens: judgments, law texts, uploads, gaps, topics, old → new law, wrong-fact reports. */
 import {
+  CreateSourceResponse,
   GapLookupResponse,
+  IndiaCodeCandidates,
+  SourceStatus,
+  type AddFromIndiaCode,
+  type CreateSourceRequest,
   JobStarted,
   LawText,
   LawTextList,
@@ -43,6 +48,16 @@ export const libraryApi = {
   retireSource: ({ id, reason }: { id: string; reason: string }) =>
     call<void>('POST', `/library/sources/${id}/retire`, { body: { reason } }),
   restoreSource: (id: string) => call<void>('POST', `/library/sources/${id}/restore`),
+  /** Stages 5–7 again for a source left in "processing" (a lookup or load that stopped half-way). */
+  finishSource: (id: string) => call('POST', `/library/sources/${id}/finish`, { parse: (v) => JobStarted.parse(v) }),
+  sourceStatus: (id: string) => call('GET', `/library/sources/${id}`, { parse: (v) => SourceStatus.parse(v) }),
+  indiaCode: (q: string) =>
+    call('GET', `/library/india-code?q=${encodeURIComponent(q)}`, { parse: (v) => IndiaCodeCandidates.parse(v) }),
+  addFromIndiaCode: (body: AddFromIndiaCode) =>
+    call('POST', '/library/law-texts/india-code', { body, parse: (v) => CreateSourceResponse.parse(v) }),
+  /** A law text from a link she pastes (India Code, the e-Gazette, or another official site). */
+  createSource: (body: CreateSourceRequest) =>
+    call('POST', '/library/sources', { body, parse: (v) => CreateSourceResponse.parse(v) }),
   /** A judgment PDF as the request body; its details travel in the query string. */
   uploadJudgment: (query: UploadJudgmentQuery, file: File) => {
     const params = new URLSearchParams();
@@ -93,6 +108,7 @@ export const libraryKeys = {
   lawTextsAll: ['review', 'lawTexts'] as const,
   lawTexts: ['review', 'lawTexts', 'list'] as const,
   lawText: (id: string) => ['review', 'lawTexts', 'one', id] as const,
+  indiaCode: (q: string) => ['review', 'indiaCode', q] as const,
   gapsAll: ['review', 'gaps'] as const,
   gaps: (state: string) => ['review', 'gaps', state] as const,
   topicCasesAll: ['review', 'topics'] as const,

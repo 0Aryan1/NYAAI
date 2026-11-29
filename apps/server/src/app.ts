@@ -47,6 +47,8 @@ import { slidesRouter } from './api/slides.ts';
 import { coursesRouter } from './api/courses.ts';
 import type { Storage } from './services/storage/index.ts';
 import { lecturesRouter } from './api/lectures.ts';
+import { indiaCodeFrom } from './services/factory/index.ts';
+import type { IndiaCode } from './services/india-code/index.ts';
 import { lawTextsRouter } from './api/law-texts.ts';
 import { reviewRouter } from './api/review.ts';
 
@@ -66,11 +68,13 @@ export interface AppDeps {
     research?: Queue<ResearchJobData>;
   };
   search?: Omit<SearchApiDeps, 'redis'>;
+  /** India Code, for the library editor's "Add from India Code" (tests pass a stand-in; null turns it off). */
+  indiaCode?: IndiaCode | null;
   /** File storage, for judgment uploads (library editor). */
   storage?: Storage;
 }
 
-export function createApp({ config, logger, pool, redis, queues, search, storage }: AppDeps) {
+export function createApp({ config, logger, pool, redis, queues, search, storage, indiaCode }: AppDeps) {
   const app = express();
   const production = config.NODE_ENV === 'production';
   app.disable('x-powered-by');
@@ -135,7 +139,7 @@ export function createApp({ config, logger, pool, redis, queues, search, storage
     notesRouter(queues?.ingest, storage),
     lecturesRouter(queues?.build, queues?.learn),
     reviewRouter(),
-    lawTextsRouter(queues?.ingest),
+    lawTextsRouter(queues?.ingest, indiaCode === undefined ? indiaCodeFrom(config) : indiaCode),
     reportsRouter(),
     topicsReviewRouter(),
     mappingsRouter(queues?.ops),

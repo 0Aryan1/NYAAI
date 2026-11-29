@@ -25,8 +25,18 @@ describe('library review rules', () => {
     expect(filterJudgments(list, 'todo', '').map((x) => x.id)).toEqual(['b', 'c']);
     expect(filterJudgments(list, 'done', '').map((x) => x.id)).toEqual(['a']);
     expect(filterJudgments(list, 'all', '  bhatia ').map((x) => x.id)).toEqual(['b']);
-    expect(reviewCounts(list)).toEqual({ todo: 2, done: 1, all: 3 });
+    expect(reviewCounts(list)).toEqual({ todo: 2, done: 1, all: 3, removed: 0 });
     expect(stillToDo(list[2]!)).toEqual(['same case?', 'labels']);
+  });
+
+  it('keeps a removed judgment in its own tab only, and says when one is still loading', () => {
+    const gone = item({ id: 'd', title: 'Wrong copy', status: 'retired', rolesChecked: false });
+    const all = [...list, gone];
+    expect(filterJudgments(all, 'removed', '').map((x) => x.id)).toEqual(['d']);
+    expect(filterJudgments(all, 'todo', '').map((x) => x.id)).toEqual(['b', 'c']);
+    expect(filterJudgments(all, 'all', '').map((x) => x.id)).toEqual(['a', 'b', 'c']);
+    expect(reviewCounts(all)).toEqual({ todo: 2, done: 1, all: 3, removed: 1 });
+    expect(stillToDo(item({ status: 'processing', rolesChecked: false }))).toEqual(['finish loading', 'labels']);
   });
 
   it('puts the official report citations first and drops repeats', () => {
