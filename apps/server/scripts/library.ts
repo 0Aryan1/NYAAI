@@ -2,6 +2,10 @@
  * Library CLI (development and library-editor support). Runs as nyaai_library, like the worker.
  *   pnpm library finish --all                 stages 5–7 (label, embed, gate) for every source still processing
  *   pnpm library finish --source <uuid>       the same for one source
+ *   pnpm library relabel (--all | --source <uuid>)
+ *                                             ask the labeller again about judgment paragraphs left "not sure"
+ *                                             (finished without the labeller); only labels change; skips judgments
+ *                                             whose labels the editor checked. Needs the Claude key with credits
  *   pnpm library kanoon --tid 1214064 [--tid …]   load judgments from Indian Kanoon (provisional, expiring)
  *   pnpm library gaps [--state waiting|all|open|…]   the library-gap list, most teachers first
  *   pnpm library lookup --question "…" [--as teacher.a@cnlu.ac.in]
@@ -65,7 +69,7 @@ import {
 import type { Escr } from '../src/services/escr/index.ts';
 import { pdfIsScanned, pdfLines } from '../src/services/ingest/extract.ts';
 import { loadJudgmentPdf, type JudgmentPdfResult } from '../src/services/ingest/judgment-pdf.ts';
-import { finishSource } from '../src/services/ingest/finish.ts';
+import { finishSource, relabelSource } from '../src/services/ingest/finish.ts';
 import { heldJudgments, ingestKanoonJudgment, kanoonUrl } from '../src/services/ingest/kanoon.ts';
 import { loadIndiaCodeAct } from '../src/services/ingest/india-code.ts';
 import { ingestSource } from '../src/services/ingest/source.ts';
@@ -174,6 +178,26 @@ try {
     for (const id of ids) {
       const t = Date.now();
       console.log(id, JSON.stringify(await finishSource(id, deps)), `${(Date.now() - t) / 1000}s`);
+    }
+  } else if (command === 'relabel') {
+    if (!deps.gateway) throw new Error('relabel needs ANTHROPIC_API_KEY (with credits): it asks the labeller');
+    const ids = values.all
+      ? (
+          await library.query<{ id: string }>(
+            `select s.id from sources s
+              where s.type = 'judgment' and s.status <> 'retired' and not s.roles_sampled
+                and exists (select 1 from chunks c where c.source_id = s.id and c.kind <> 'headnote' and c.para_role = 'unknown')
+              order by s.created_at`,
+          )
+        ).rows.map((r) => r.id)
+      : (values.source ?? []);
+    for (const id of ids) {
+      const t = Date.now();
+      console.log(
+        id,
+        JSON.stringify(await relabelSource(id, { ...deps, gateway: deps.gateway })),
+        `${(Date.now() - t) / 1000}s`,
+      );
     }
   } else if (command === 'kanoon') {
     const kanoon = kanoonFrom(config, usage);
@@ -683,7 +707,7 @@ try {
     }
   } else {
     console.error(
-      'Usage: pnpm library finish (--all | --source <id>) | kanoon --tid <n> | gaps [--state …] | lookup (--question "…" [--as <email>] | --gap <id>) | pack --file <pack.json> [--only acts|cases] [--dry] | official [--source <id>] [--dry]',
+      'Usage: pnpm library finish (--all | --source <id>) | relabel (--all | --source <id>) | kanoon --tid <n> | gaps [--state …] | lookup (--question "…" [--as <email>] | --gap <id>) | pack --file <pack.json> [--only acts|cases] [--dry] | official [--source <id>] [--dry]',
     );
     process.exitCode = 1;
   }

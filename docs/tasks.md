@@ -214,4 +214,7 @@ See [BRD §12](specs/BRD.md). Copy items here as they become actionable.
 - [ ] Explore: a follow-up that shares no words with the topic is searched without the topic name in front (today an off-topic question finds the topic's sources and is never recorded as a gap)
 - [x] Hindu Succession Act: ss. 7–14 were lost behind an unclosed quotation in a State amendment; cleaner fixed, test added, Act reloaded with all 31 sections (2026-11-29)
 - [ ] Library: show an Act's missing section numbers to the editor (gap lookup result and the review screen); the loader already counts them
+- [x] 5 judgments stuck in "processing" (a Look again ran with the key set but no credits, so labelling failed half-way): finished without the labeller, labels "not sure", searchable again (2026-11-29)
+- [x] `pnpm library relabel (--all | --source <id>)`: asks the labeller again about "not sure" paragraphs; only labels change (status, embeddings, approvals kept); skips judgments whose labels the editor checked (2026-11-29)
+- [ ] When AI credits are back: `pnpm library relabel --all` (today 1,272 "not sure" paragraphs in 67 judgments, about US$0.05), **before** the editor starts on Maneka Gandhi, Tulsiram Patel, D.S. Nakara, Kunhayammed and Kulwinder Pal Singh
 - [ ] When AI credits are back: time 3–4 real builds with the research stage and set BUILD_TIMEOUT_MIN from them (today 8; builds before the research stage took 1.7–2.8 min)

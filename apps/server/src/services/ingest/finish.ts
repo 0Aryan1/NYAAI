@@ -3,7 +3,7 @@
  * were written by stages 1–4. Idempotent: labels and embeddings already present are kept.
  *
  * - Label: judgment paragraphs the rules left unlabelled go to `labeller.roles` (Haiku, fixed answers); anything
- *   still unclear stays 'unknown'.
+ *   still unclear stays 'unknown'. Without the labeller they are all 'unknown'; `relabelSource` asks again later.
  * - Embed: Voyage `voyage-law-2` on `header + text`. A section split into children is searched through its
  *   children, so the parent is not embedded (it is still what the writer receives, LLD §7.5).
  * - Gate (LLD §6.6): required labels; official origin → live (plus a "sample this source" item for the library
@@ -104,26 +104,10 @@ export async function finishSource(sourceId: string, deps: FinishDeps): Promise<
   ).rows;
 
   // 5. Label: judgment paragraphs the rules could not place.
-  let labelled = 0;
   const unlabelled = chunks.filter(
     (c) => c.source_type === 'judgment' && c.kind !== 'headnote' && c.para_role === null,
   );
-  if (unlabelled.length && deps.gateway) {
-    for (const batch of batchByChars(unlabelled, LABEL_BATCH_CHARS)) {
-      const boundary = randomBytes(6).toString('hex');
-      const task = `Label each paragraph. Answer with one label per paragraph id.\n${batch
-        .map((c) => fence(`paragraph id=${c.id}`, c.text.slice(0, LABEL_PARA_CHARS), boundary))
-        .join('\n')}`;
-      const r = await deps.gateway.run({ prompt: PROMPTS['labeller.roles'], schema: Labels, task }, deps.usage);
-      const byId = new Map(r.data.labels.map((l) => [l.id, l.role]));
-      for (const c of batch) {
-        const role = byId.get(c.id) ?? 'unknown';
-        await library.query('update chunks set para_role = $2 where id = $1', [c.id, role]);
-        c.para_role = role;
-        labelled++;
-      }
-    }
-  }
+  const labelled = deps.gateway ? await labelParagraphs(unlabelled, { ...deps, gateway: deps.gateway }) : 0;
   // Without the labeller (no key), unplaced paragraphs are honestly 'unknown'.
   for (const c of chunks.filter((c) => c.source_type === 'judgment' && c.kind !== 'headnote' && c.para_role === null)) {
     await library.query("update chunks set para_role = 'unknown' where id = $1", [c.id]);
@@ -178,6 +162,64 @@ export async function finishSource(sourceId: string, deps: FinishDeps): Promise<
   }
   await deps.progress?.(status === 'needs_review' ? 'needs_review' : 'live');
   return { labelled, embedded, needsReview, status };
+}
+
+/** The labeller on these paragraphs; each one's role is written as soon as its batch is answered. */
+async function labelParagraphs(
+  paragraphs: Pick<ChunkRow, 'id' | 'text' | 'para_role'>[],
+  deps: { library: pg.Pool; gateway: Gateway; usage: UsageSink },
+): Promise<number> {
+  let labelled = 0;
+  for (const batch of batchByChars(paragraphs, LABEL_BATCH_CHARS)) {
+    const boundary = randomBytes(6).toString('hex');
+    const task = `Label each paragraph. Answer with one label per paragraph id.\n${batch
+      .map((c) => fence(`paragraph id=${c.id}`, c.text.slice(0, LABEL_PARA_CHARS), boundary))
+      .join('\n')}`;
+    const r = await deps.gateway.run({ prompt: PROMPTS['labeller.roles'], schema: Labels, task }, deps.usage);
+    const byId = new Map(r.data.labels.map((l) => [l.id, l.role]));
+    for (const c of batch) {
+      const role = byId.get(c.id) ?? 'unknown';
+      await deps.library.query('update chunks set para_role = $2 where id = $1', [c.id, role]);
+      c.para_role = role;
+      labelled++;
+    }
+  }
+  return labelled;
+}
+
+export type RelabelResult =
+  | { kind: 'relabelled'; asked: number; placed: number }
+  | { kind: 'skipped'; reason: 'labels_checked' | 'not_a_judgment' | 'nothing_unsure' };
+
+/**
+ * Asks the labeller again about a judgment's "not sure" paragraphs: for sources finished while the labeller was
+ * unavailable (no key or no credits), which got 'unknown' and are not asked again by `finishSource`. Only labels
+ * change: status, embeddings and review items stay as they are, so an approval is never undone. Skipped once the
+ * editor has pressed "Labels checked" (her labels win); a label she changed without pressing it cannot be told
+ * apart, so run this before she starts on the judgment. A paragraph still unclear stays 'unknown'.
+ */
+export async function relabelSource(
+  sourceId: string,
+  deps: { library: pg.Pool; gateway: Gateway; usage: UsageSink },
+): Promise<RelabelResult> {
+  const src = (
+    await deps.library.query<{ type: string; roles_sampled: boolean }>(
+      'select type, roles_sampled from sources where id = $1',
+      [sourceId],
+    )
+  ).rows[0];
+  if (!src) throw new Error(`source ${sourceId} not found`);
+  if (src.type !== 'judgment') return { kind: 'skipped', reason: 'not_a_judgment' };
+  if (src.roles_sampled) return { kind: 'skipped', reason: 'labels_checked' };
+  const unsure = (
+    await deps.library.query<Pick<ChunkRow, 'id' | 'text' | 'para_role'>>(
+      "select id, text, para_role from chunks where source_id = $1 and kind <> 'headnote' and para_role = 'unknown' order by seq",
+      [sourceId],
+    )
+  ).rows;
+  if (!unsure.length) return { kind: 'skipped', reason: 'nothing_unsure' };
+  await labelParagraphs(unsure, deps);
+  return { kind: 'relabelled', asked: unsure.length, placed: unsure.filter((c) => c.para_role !== 'unknown').length };
 }
 
 function batchByChars<T extends { text: string }>(items: T[], maxChars: number): T[][] {
