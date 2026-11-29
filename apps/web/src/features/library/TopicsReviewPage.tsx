@@ -10,15 +10,47 @@ import { Pill } from '@/shared/ui/pill';
 import { EmptyState, ListSkeleton, LoadError } from '@/shared/ui/states';
 import { Tabs } from '@/shared/ui/tabs';
 import { errorText } from '@/shared/lib/errors';
+import { TopicCoverage } from './TopicCoverage';
 
 type Show = 'unconfirmed' | 'all';
 
+type View = 'coverage' | 'confirm';
+
 /**
- * Leading cases of each topic (HLD D28, LIB-1). Links come from the course packs, unconfirmed; the law expert reads
- * the case and confirms it, or removes it from the topic. A confirmed case is taught in every lecture on the topic
- * ("must cover"), and Explore shows it without the grey "not yet confirmed" chip.
+ * The library's topics (LIB-1). Coverage: every topic rated by what teaches it, and where the editor adds topics and
+ * links key sections and leading cases. Cases to confirm: the leading-case links the course packs made, unconfirmed,
+ * for the law expert to confirm or remove (HLD D28).
  */
 export function TopicsReviewPage() {
+  const [view, setView] = useState<View>('coverage');
+  return (
+    <div className="mx-auto max-w-3xl">
+      <PageHeader
+        icon={Tags}
+        title="Topics"
+        description="Each topic is taught from its key sections and its leading cases: lectures and research on a topic rely on what is linked to it. Find the topics that need you, link what is missing, and confirm the leading cases."
+      />
+      <Tabs<View>
+        label="View"
+        value={view}
+        onChange={setView}
+        className="mt-4"
+        options={[
+          { value: 'coverage', label: 'Coverage' },
+          { value: 'confirm', label: 'Cases to confirm' },
+        ]}
+      />
+      <div className="mt-5">{view === 'coverage' ? <TopicCoverage /> : <CasesToConfirm />}</div>
+    </div>
+  );
+}
+
+/**
+ * Leading cases of each topic (HLD D28). Links come from the course packs, unconfirmed; the law expert reads the case
+ * and confirms it, or removes it from the topic. A confirmed case is taught in every lecture on the topic ("must
+ * cover"), and Explore shows it without the grey "not yet confirmed" chip.
+ */
+function CasesToConfirm() {
   const qc = useQueryClient();
   const [show, setShow] = useState<Show>('unconfirmed');
   // Rows she acted on stay on screen (with the result) until she leaves, so nothing jumps under her pointer.
@@ -58,12 +90,12 @@ export function TopicsReviewPage() {
   const topics = q.data?.topics ?? [];
 
   return (
-    <div className="mx-auto max-w-3xl">
-      <PageHeader
-        icon={Tags}
-        title="Leading cases of each topic"
-        description="These links came from the course packs. Confirm each case you agree belongs to the topic: a confirmed case is taught in every lecture on it, and teachers see it as confirmed. Remove a case that does not belong. Each choice asks you once more, and can be undone."
-      />
+    <div>
+      <p className="text-sm text-muted">
+        These links came from the course packs. Confirm each case you agree belongs to the topic: a confirmed case is
+        taught in every lecture on it, and teachers see it as confirmed. Remove a case that does not belong. Each choice
+        asks you once more, and can be undone.
+      </p>
       <Tabs<Show>
         label="Show"
         value={show}

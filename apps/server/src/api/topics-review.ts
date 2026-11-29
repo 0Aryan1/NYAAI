@@ -6,18 +6,72 @@
  *   DELETE /library/topics/:conceptId/cases/:sourceId          not this topic: the link is removed
  *   POST   /library/topics/:conceptId/cases/:sourceId          put a removed link back (unconfirmed)
  * A confirmed link makes the case must-cover in lectures on the topic; Explore shows it without the grey chip.
+ *
+ * Topic coverage and editing (LLD /library/concepts, ConceptEditor):
+ *   GET    /library/topics/coverage                         every topic with its key sections and leading cases
+ *   POST   /library/concepts                                a new topic (201)
+ *   PATCH  /library/concepts/:id                            rename, subject, other names
+ *   POST   /library/concepts/:id/sections                   a section of a law text becomes a key section
+ *   DELETE /library/concepts/:id/sections/:chunkId          unlink a key section
+ *   POST   /library/concepts/:id/cases/:sourceId            a judgment she chose becomes a confirmed leading case
  */
 import express from 'express';
 import { z } from 'zod';
-import { TopicCases } from '@nyaai/shared';
+import { AddKeySection, SaveConcept, SavedConcept, TopicCases, TopicCoverage } from '@nyaai/shared';
 import { requireRole } from '../middleware/auth.ts';
 import { confirmLink, listTopicCases, removeLink, restoreLink, unconfirmLink } from '../services/topics/review.ts';
+import {
+  addKeySection,
+  addLeadingCase,
+  createConcept,
+  removeKeySection,
+  topicCoverage,
+  updateConcept,
+} from '../services/topics/coverage.ts';
 
 const Id = z.uuid();
 
 export function topicsReviewRouter() {
   const r = express.Router();
-  r.use('/library/topics', requireRole('library_editor'));
+  r.use(['/library/topics', '/library/concepts'], requireRole('library_editor'));
+
+  r.get('/library/topics/coverage', async (req, res) => {
+    res.json(TopicCoverage.parse(await req.db!((c) => topicCoverage(c))));
+  });
+
+  r.post('/library/concepts', async (req, res) => {
+    const body = SaveConcept.parse(req.body);
+    const conceptId = await req.db!((c) => createConcept(c, body));
+    res.status(201).json(SavedConcept.parse({ conceptId }));
+  });
+
+  r.patch('/library/concepts/:id', async (req, res) => {
+    const id = Id.parse(req.params.id);
+    const body = SaveConcept.parse(req.body);
+    await req.db!((c) => updateConcept(c, id, body));
+    res.status(204).end();
+  });
+
+  r.post('/library/concepts/:id/sections', async (req, res) => {
+    const id = Id.parse(req.params.id);
+    const body = AddKeySection.parse(req.body);
+    await req.db!((c) => addKeySection(c, id, body));
+    res.status(204).end();
+  });
+
+  r.delete('/library/concepts/:id/sections/:chunkId', async (req, res) => {
+    const id = Id.parse(req.params.id);
+    const chunkId = Id.parse(req.params.chunkId);
+    await req.db!((c) => removeKeySection(c, id, chunkId));
+    res.status(204).end();
+  });
+
+  r.post('/library/concepts/:id/cases/:sourceId', async (req, res) => {
+    const id = Id.parse(req.params.id);
+    const sourceId = Id.parse(req.params.sourceId);
+    await req.db!((c) => addLeadingCase(c, id, sourceId));
+    res.status(204).end();
+  });
 
   r.get('/library/topics', async (req, res) => {
     const show = z.enum(['unconfirmed', 'all']).catch('unconfirmed').parse(req.query.show);

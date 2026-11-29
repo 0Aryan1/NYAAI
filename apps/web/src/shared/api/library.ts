@@ -17,7 +17,11 @@ import {
   ResolveReportResponse,
   ReviewJudgment,
   ReviewJudgmentList,
+  SavedConcept,
   TopicCases,
+  TopicCoverage,
+  type AddKeySection,
+  type SaveConcept,
   UploadJudgmentResponse,
   UploadJudgmentStatus,
   type ParaRole,
@@ -83,6 +87,17 @@ export const libraryApi = {
     call<void>('DELETE', `/library/topics/${conceptId}/cases/${sourceId}`),
   restoreTopicCase: (conceptId: string, sourceId: string) =>
     call<void>('POST', `/library/topics/${conceptId}/cases/${sourceId}`),
+  topicCoverage: () => call('GET', '/library/topics/coverage', { parse: (v) => TopicCoverage.parse(v) }),
+  createConcept: (body: SaveConcept) =>
+    call('POST', '/library/concepts', { body, parse: (v) => SavedConcept.parse(v) }),
+  updateConcept: (id: string, body: SaveConcept) => call<void>('PATCH', `/library/concepts/${id}`, { body }),
+  addKeySection: (conceptId: string, body: AddKeySection) =>
+    call<void>('POST', `/library/concepts/${conceptId}/sections`, { body }),
+  removeKeySection: (conceptId: string, chunkId: string) =>
+    call<void>('DELETE', `/library/concepts/${conceptId}/sections/${chunkId}`),
+  /** A judgment she chose becomes a confirmed leading case of the topic. */
+  addLeadingCase: (conceptId: string, sourceId: string) =>
+    call<void>('POST', `/library/concepts/${conceptId}/cases/${sourceId}`),
   lawMappings: (show: 'unsigned' | 'all') =>
     call('GET', `/library/mappings?show=${show}`, { parse: (v) => LawMappingList.parse(v) }),
   addLawMapping: (body: SaveLawMapping) =>
@@ -113,6 +128,7 @@ export const libraryKeys = {
   gaps: (state: string) => ['review', 'gaps', state] as const,
   topicCasesAll: ['review', 'topics'] as const,
   topicCases: (show: string) => ['review', 'topics', show] as const,
+  topicCoverage: ['review', 'topics', 'coverage'] as const,
   lawMappingsAll: ['review', 'mappings'] as const,
   lawMappings: (show: string) => ['review', 'mappings', show] as const,
   reportQueue: (state: string) => ['review', 'reports', state] as const,

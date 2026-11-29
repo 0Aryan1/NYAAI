@@ -149,6 +149,10 @@ Each answer carries `nextCursor`, which is null on the last page. The cursor is 
 | POST           | /library/judgments/:id/roles-checked · /approve · /same-case · /status | The review checks                          |
 | GET            | /library/topics                                                        | Leading cases of each topic                |
 | POST · DELETE  | /library/topics/:conceptId/cases/:sourceId[/confirm]                   | Confirm · undo · put back · remove         |
+| GET            | /library/topics/coverage                                               | Every topic with its sections and cases    |
+| POST · PATCH   | /library/concepts · /library/concepts/:id                              | A new topic (201) · rename, other names    |
+| POST · DELETE  | /library/concepts/:id/sections[/:chunkId]                              | Link a key section · unlink it             |
+| POST           | /library/concepts/:id/cases/:sourceId                                  | Link a confirmed leading case              |
 | GET            | /library/gaps (paged)                                                  | What the library could not answer          |
 | PATCH          | /library/gaps/:id                                                      | Close or reopen                            |
 | POST           | /library/gaps/:id/lookup                                               | Look again (202)                           |

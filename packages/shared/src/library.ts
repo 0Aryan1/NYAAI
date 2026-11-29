@@ -498,3 +498,58 @@ export const AddFromIndiaCode = z.object({
   year: z.number().int().min(1800).max(2100).nullable(),
 });
 export type AddFromIndiaCode = z.infer<typeof AddFromIndiaCode>;
+
+/* ---------------------------------------------------------------------------------------------------------------
+ * Topic coverage and editing (LIB-1; LLD /library/concepts, ConceptEditor). Every topic of the shared library, with
+ * the key sections and leading cases that teach it; the editor adds and renames topics and links sections and cases.
+ * ------------------------------------------------------------------------------------------------------------- */
+
+/** GET /library/topics/coverage */
+export const TopicCoverage = z.object({
+  topics: z.array(
+    z.object({
+      conceptId: z.uuid(),
+      name: z.string(),
+      subject: z.string(),
+      aliases: z.array(z.string()),
+      keySections: z.array(
+        z.object({
+          /** Null when the whole law text is linked, not one section. */
+          chunkId: z.uuid().nullable(),
+          sourceId: z.uuid(),
+          lawText: z.string(),
+          number: z.string().nullable(),
+          title: z.string(),
+        }),
+      ),
+      leadingCases: z.array(
+        z.object({
+          sourceId: z.uuid(),
+          title: z.string(),
+          court: z.string().nullable(),
+          year: z.number().int().nullable(),
+          confirmed: z.boolean(),
+        }),
+      ),
+    }),
+  ),
+});
+export type TopicCoverage = z.infer<typeof TopicCoverage>;
+export type TopicCoverageItem = TopicCoverage['topics'][number];
+
+/** POST /library/concepts (a new topic) · PATCH /library/concepts/:id (rename, subject, other names). */
+export const SaveConcept = z.object({
+  name: z.string().trim().min(2).max(120),
+  subject: z.string().trim().min(2).max(60),
+  /** Other names teachers use for it ("lis pendens" for "Transfer during a pending suit"); searched like the name. */
+  aliases: z.array(z.string().trim().min(2).max(120)).max(20),
+});
+export type SaveConcept = z.infer<typeof SaveConcept>;
+export const SavedConcept = z.object({ conceptId: z.uuid() });
+
+/** POST /library/concepts/:id/sections: a section (or Article) of a law text in the library becomes a key section. */
+export const AddKeySection = z.object({
+  sourceId: z.uuid(),
+  section: z.string().trim().min(1).max(12),
+});
+export type AddKeySection = z.infer<typeof AddKeySection>;

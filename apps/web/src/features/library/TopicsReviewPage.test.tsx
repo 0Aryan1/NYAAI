@@ -32,6 +32,7 @@ function setup() {
   const remove = vi.spyOn(api, 'removeTopicCase').mockResolvedValue(undefined);
   const restore = vi.spyOn(api, 'restoreTopicCase').mockResolvedValue(undefined);
   const confirm = vi.spyOn(api, 'confirmTopicCase').mockResolvedValue(undefined);
+  vi.spyOn(api, 'topicCoverage').mockResolvedValue({ topics: [] });
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <MemoryRouter>
@@ -39,6 +40,8 @@ function setup() {
       </MemoryRouter>
     </QueryClientProvider>,
   );
+  // The page opens on Coverage; these tests are about the cases to confirm.
+  fireEvent.click(screen.getByRole('tab', { name: 'Cases to confirm' }));
   return { remove, restore, confirm };
 }
 

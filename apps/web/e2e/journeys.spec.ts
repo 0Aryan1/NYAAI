@@ -370,6 +370,21 @@ test.describe.serial('teacher journeys', () => {
     await expect(page.getByLabel(/Link to the official copy/)).toBeVisible();
     await axe(page, 'Library: add a law text');
 
+    // LIB-1: topic coverage: every topic rated, one opened with its key sections and leading cases (read only here:
+    // the journeys run on the real library, and a topic cannot be deleted).
+    await page.getByRole('link', { name: 'Topics' }).click();
+    await expect(page.getByRole('heading', { name: 'Topics', level: 1 })).toBeVisible();
+    await expect(page.getByRole('tab', { name: 'Coverage' })).toHaveAttribute('aria-selected', 'true');
+    const firstTopic = page
+      .getByRole('button', { expanded: false })
+      .filter({ hasText: /key section/ })
+      .first();
+    if (await firstTopic.count()) {
+      await firstTopic.click();
+      await expect(page.getByRole('region', { name: 'Key sections' })).toBeVisible();
+    }
+    await axe(page, 'Library: topic coverage');
+
     // Back as the teacher: the answer is on her line.
     await page.context().clearCookies();
     await page.goto('/login');
