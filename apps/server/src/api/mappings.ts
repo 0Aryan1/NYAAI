@@ -11,6 +11,7 @@
  * lines are only checked again without need (the safe side); a job lost after a commit would leave lines green with
  * no signed row under them.
  */
+import { keysetFrom } from '../lib/page.ts';
 import express from 'express';
 import type { Queue } from 'bullmq';
 import { z } from 'zod';
@@ -65,7 +66,8 @@ export function mappingsRouter(opsQueue?: Queue<OpsJobData>) {
 
   r.get('/library/mappings', async (req, res) => {
     const show = z.enum(['unsigned', 'all']).catch('unsigned').parse(req.query.show);
-    res.json(LawMappingList.parse(await req.db!((c) => listMappings(c, show))));
+    const page = keysetFrom(req.query, { default: 50, max: 100 });
+    res.json(LawMappingList.parse(await req.db!((c) => listMappings(c, show, page))));
   });
 
   r.post('/library/mappings', async (req, res) => {

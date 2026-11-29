@@ -3,10 +3,10 @@
  * totals per subject. Opening a topic lets the editor rename it and link its key sections and leading cases; she can
  * also add a topic the list lacks.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, Plus, Search } from 'lucide-react';
-import type { TopicCoverageItem } from '@nyaai/shared';
+import type { TopicCoverage as Coverage, TopicCoverageItem } from '@nyaai/shared';
 import { api, queryKeys } from '@/shared/api/client';
 import { cn } from '@/shared/lib/utils';
 import { Button } from '@/shared/ui/button';
@@ -14,18 +14,13 @@ import { ErrorText } from '@/shared/ui/error-text';
 import { Pill } from '@/shared/ui/pill';
 import { EmptyState, ListSkeleton, LoadError } from '@/shared/ui/states';
 import { Tabs } from '@/shared/ui/tabs';
-import {
-  filterTopics,
-  parseAliases,
-  rating,
-  RATING_LABEL,
-  stillNeeds,
-  subjectsOf,
-  totals,
-  weakestFirst,
-  type Rating,
-} from './coverage';
+import { parseAliases, rating, RATING_LABEL, stillNeeds, type Rating } from './coverage';
 import { TopicPanel } from './TopicPanel';
+import { usePagedList } from '@/shared/hooks/usePagedList';
+import { useDebounced } from '@/shared/hooks/useDebounced';
+import { ShowMore } from '@/shared/ui/show-more';
+
+const topicsOf = (p: Coverage) => p.topics;
 
 const TONE: Record<Rating, 'yellow' | 'grey' | 'success'> = { empty: 'yellow', partial: 'grey', covered: 'success' };
 const field = 'w-full rounded-control border border-border bg-bg px-3 py-2 text-sm';
@@ -124,98 +119,152 @@ function TopicRow({ topic, open, onToggle }: { topic: TopicCoverageItem; open: b
   );
 }
 
+/**
+ * The topics of one subject and search, as the server pages them (weakest first). The order she first saw is kept
+ * while she works: a topic she improves does not jump away, and the open one is fetched on its own so its panel is
+ * always current. A new subject or search starts afresh (the parent gives this a new key).
+ */
+function CoverageList({
+  subject,
+  words,
+  open,
+  setOpen,
+}: {
+  subject: string;
+  words: string;
+  open: string | null;
+  setOpen: (f: (o: string | null) => string | null) => void;
+}) {
+  const list = usePagedList({
+    queryKey: queryKeys.topicCoverage(subject, words),
+    fetchPage: (cursor) =>
+      api.topicCoverage({ subject: subject === 'all' ? undefined : subject, q: words || undefined, cursor }),
+    itemsOf: topicsOf,
+  });
+  const openTopic = useQuery({
+    queryKey: queryKeys.topicCoverageOne(open ?? ''),
+    queryFn: () => api.topicCoverage({ id: open! }),
+    enabled: !!open,
+  });
+  // Every topic seen, in the order first seen, with its latest copy.
+  const [seen, setSeen] = useState<{ order: string[]; byId: Map<string, TopicCoverageItem> }>({
+    order: [],
+    byId: new Map(),
+  });
+  useEffect(() => {
+    setSeen((prev) => {
+      const byId = new Map(prev.byId);
+      const order = [...prev.order];
+      for (const t of list.items) {
+        if (!byId.has(t.conceptId)) order.push(t.conceptId);
+        byId.set(t.conceptId, t);
+      }
+      return { order, byId };
+    });
+  }, [list.items]);
+  const fresh = openTopic.data?.topics[0];
+  const shown = (seen.order.length ? seen.order : list.items.map((t) => t.conceptId)).flatMap((id) => {
+    const t = id === fresh?.conceptId ? fresh : (seen.byId.get(id) ?? list.items.find((x) => x.conceptId === id));
+    return t ? [t] : [];
+  });
+
+  if (list.isLoading) return <ListSkeleton rows={5} label="Loading the topics" />;
+  if (list.isError) return <LoadError what="The topics" onRetry={list.refetch} />;
+  if (!shown.length) return <EmptyState title="No topics here">Try another subject or fewer words.</EmptyState>;
+  return (
+    <>
+      <ul className="space-y-2">
+        {shown.map((t) => (
+          <TopicRow
+            key={t.conceptId}
+            topic={t}
+            open={open === t.conceptId}
+            onToggle={() => setOpen((o) => (o === t.conceptId ? null : t.conceptId))}
+          />
+        ))}
+      </ul>
+      <ShowMore
+        shown={list.items.length}
+        total={list.first ? list.first.counts.empty + list.first.counts.partial + list.first.counts.covered : undefined}
+        hasMore={list.hasMore}
+        loading={list.loadingMore}
+        error={list.moreError}
+        onMore={list.showMore}
+        what="topics"
+      />
+    </>
+  );
+}
+
 export function TopicCoverage() {
-  const q = useQuery({ queryKey: queryKeys.topicCoverage, queryFn: api.topicCoverage });
   const [subject, setSubject] = useState('all');
   const [search, setSearch] = useState('');
+  const words = useDebounced(search.trim());
   const [open, setOpen] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
-  const all = useMemo(() => q.data?.topics ?? [], [q.data]);
-  const subjects = subjectsOf(all);
-  // The order is worked out when the list first arrives (and again when she changes subject), not on every change:
-  // an opened topic that becomes "Covered" stays where she is working instead of jumping down the list.
-  const [ordered, setOrdered] = useState<string[]>([]);
-  useEffect(() => {
-    if (all.length && !ordered.length) setOrdered(weakestFirst(all).map((t) => t.conceptId));
-  }, [all, ordered.length]);
-  const order = ordered.length ? ordered : weakestFirst(all).map((t) => t.conceptId);
-  const byId = new Map(all.map((t) => [t.conceptId, t]));
-  const inOrder = order.flatMap((id) => (byId.has(id) ? [byId.get(id)!] : []));
-  const shown = filterTopics([...inOrder, ...all.filter((t) => !order.includes(t.conceptId))], subject, search);
-  const sum = totals(filterTopics(all, subject, ''));
+  // The ratings' totals and the subjects come with every page; this reads the first page the list below loads.
+  const summary = useQuery({
+    queryKey: [...queryKeys.topicCoverage(subject, words), 'summary'],
+    queryFn: () =>
+      api.topicCoverage({ subject: subject === 'all' ? undefined : subject, q: words || undefined, limit: 1 }),
+  });
+  const subjects = summary.data?.subjects ?? [];
+  const sum = summary.data?.counts;
 
   return (
     <div className="space-y-4">
-      {q.isLoading && <ListSkeleton rows={5} label="Loading the topics" />}
-      {q.isError && <LoadError what="The topics" onRetry={() => void q.refetch()} />}
-      {q.isSuccess && (
-        <>
-          <Tabs<string>
-            label="Subject"
-            value={subject}
-            onChange={(v) => {
-              setSubject(v);
-              setOpen(null);
-              setOrdered([]);
-            }}
-            options={[
-              { value: 'all', label: 'All subjects', count: all.length },
-              ...subjects.map((s) => ({ value: s, label: s, count: all.filter((t) => t.subject === s).length })),
-            ]}
-          />
-          <p className="text-sm" aria-live="polite">
-            <span className="font-medium">{sum.covered} covered</span>
-            <span className="text-muted">
-              {' '}
-              · {sum.partial} partial · {sum.empty} empty.
-            </span>{' '}
-            <span className="text-muted">
-              Covered means at least one key section and at least one leading case an expert confirmed.
-            </span>
-          </p>
-          <div className="flex flex-wrap items-center gap-2">
-            <label className="relative min-w-0 flex-1">
-              <span className="sr-only">Find a topic</span>
-              <Search className="pointer-events-none absolute left-2.5 top-2.5 size-4 text-muted" aria-hidden />
-              <input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Find a topic by name"
-                className="w-full rounded-control border border-border bg-surface py-2 pl-8 pr-3 text-sm"
-              />
-            </label>
-            <Button size="sm" onClick={() => setAdding((a) => !a)} aria-expanded={adding}>
-              <Plus className="size-4" aria-hidden />
-              New topic
-            </Button>
-          </div>
-          {adding && (
-            <NewTopic
-              subjects={subjects}
-              onCreated={(id) => {
-                setAdding(false);
-                setSearch('');
-                setSubject('all');
-                setOpen(id);
-              }}
-            />
-          )}
-          {shown.length === 0 ? (
-            <EmptyState title="No topics here">Try another subject or fewer words.</EmptyState>
-          ) : (
-            <ul className="space-y-2">
-              {shown.map((t) => (
-                <TopicRow
-                  key={t.conceptId}
-                  topic={t}
-                  open={open === t.conceptId}
-                  onToggle={() => setOpen((o) => (o === t.conceptId ? null : t.conceptId))}
-                />
-              ))}
-            </ul>
-          )}
-        </>
+      <Tabs<string>
+        label="Subject"
+        value={subject}
+        onChange={(v) => {
+          setSubject(v);
+          setOpen(null);
+        }}
+        options={[
+          { value: 'all', label: 'All subjects', count: subjects.reduce((n, x) => n + x.topics, 0) || undefined },
+          ...subjects.map((x) => ({ value: x.subject, label: x.subject, count: x.topics })),
+        ]}
+      />
+      {sum && (
+        <p className="text-sm" aria-live="polite">
+          <span className="font-medium">{sum.covered} covered</span>
+          <span className="text-muted">
+            {' '}
+            · {sum.partial} partial · {sum.empty} empty.
+          </span>{' '}
+          <span className="text-muted">
+            Covered means at least one key section and at least one leading case an expert confirmed.
+          </span>
+        </p>
       )}
+      <div className="flex flex-wrap items-center gap-2">
+        <label className="relative min-w-0 flex-1">
+          <span className="sr-only">Find a topic</span>
+          <Search className="pointer-events-none absolute left-2.5 top-2.5 size-4 text-muted" aria-hidden />
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Find a topic by name"
+            className="w-full rounded-control border border-border bg-surface py-2 pl-8 pr-3 text-sm"
+          />
+        </label>
+        <Button size="sm" onClick={() => setAdding((a) => !a)} aria-expanded={adding}>
+          <Plus className="size-4" aria-hidden />
+          New topic
+        </Button>
+      </div>
+      {adding && (
+        <NewTopic
+          subjects={subjects.map((x) => x.subject)}
+          onCreated={(id) => {
+            setAdding(false);
+            setSearch('');
+            setSubject('all');
+            setOpen(id);
+          }}
+        />
+      )}
+      <CoverageList key={`${subject}|${words}`} subject={subject} words={words} open={open} setOpen={setOpen} />
     </div>
   );
 }

@@ -36,7 +36,7 @@ import {
   sourceStatus,
   updateGap,
 } from '../services/library-edit/index.ts';
-import { pageFrom } from '../lib/page.ts';
+import { keysetFrom } from '../lib/page.ts';
 import { enqueueOrUndo } from '../jobs/enqueue.ts';
 
 const Id = z.uuid();
@@ -73,7 +73,7 @@ export function libraryRouter(ingestQueue: Queue<IngestJobData> | undefined, sto
 
   r.get('/library/gaps', async (req, res) => {
     const { state } = LibraryGapQuery.parse(req.query);
-    const page = pageFrom(req.query, { default: 200, max: 500 });
+    const page = keysetFrom(req.query, { default: 50, max: 100 });
     res.json(LibraryGapList.parse(await req.db!((c) => listGaps(c, state, page))));
   });
 

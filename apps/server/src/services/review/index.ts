@@ -10,10 +10,10 @@
  * Runs as the editor (RLS).
  */
 import type pg from 'pg';
-import type { CaseStatus, ReviewJudgment, ReviewJudgmentList, SetCaseStatus } from '@nyaai/shared';
+import type { CaseStatus, JudgmentTab, ReviewJudgment, ReviewJudgmentList, SetCaseStatus } from '@nyaai/shared';
 import { AppError } from '../../errors.ts';
 import { approveSourceChunks, judgmentParagraphs, retireSourceChunks } from './paragraphs.ts';
-import { pageOf, pageSql, type Page } from '../../lib/page.ts';
+import { keyColumns, keysetOf, keysetSql, type KeysetPage, type SortKey } from '../../lib/page.ts';
 
 type Status = ReviewJudgment['status'];
 type QueueKind = 'role_sample' | 'provisional_source' | 'case_status' | 'library_gap';
@@ -61,11 +61,37 @@ export const REMOVED_NOTE = `case when s.status = 'retired' then (
      order by q.resolved_at desc limit 1) end`;
 
 /**
- * Every shared judgment, removed ones included (their own tab), in a fixed order (by title): one never jumps down the
- * list once she has worked on it.
+ * A judgment still to check: its labels, its case status, its approval, or whether it is a second copy. One rule,
+ * used by the judgments list and the library home. A SQL expression on `s` (the source) and `cs` (case_status_v).
  */
-export async function listJudgments(c: pg.PoolClient, page: Page): Promise<ReviewJudgmentList> {
-  const tail = pageSql(page, 1);
+export const JUDGMENT_TODO = `(not s.roles_sampled or coalesce(cs.status, 'not_verified') = 'not_verified'
+  or s.status = 'provisional' or s.maybe_same_as is not null)`;
+
+const JUDGMENT_TABS: Record<JudgmentTab, string> = {
+  todo: `s.status <> 'retired' and ${JUDGMENT_TODO}`,
+  done: `s.status <> 'retired' and not ${JUDGMENT_TODO}`,
+  all: `s.status <> 'retired'`,
+  removed: `s.status = 'retired'`,
+};
+const JUDGMENT_ORDER: SortKey[] = [
+  { expr: 's.title', dir: 'asc' },
+  { expr: 's.id', dir: 'asc' },
+];
+
+/**
+ * Shared judgments, one page at a time, in a fixed order (by title): one never jumps down the list once she has
+ * worked on it. A tab (still to check, done, all in the library, removed) and words in the title; each tab's size for
+ * the same words comes with every page.
+ */
+export async function listJudgments(
+  c: pg.PoolClient,
+  query: { tab: JudgmentTab; q?: string | undefined },
+  page: KeysetPage,
+): Promise<ReviewJudgmentList> {
+  const base = `from sources s left join case_status_v cs on cs.source_id = s.id
+        where s.type = 'judgment' and s.visibility = 'shared' and ($1::text is null or s.title ilike '%' || $1 || '%')`;
+  const words = query.q || null;
+  const k = keysetSql(JUDGMENT_ORDER, page, 2);
   const rows = (
     await c.query<{
       id: string;
@@ -84,16 +110,25 @@ export async function listJudgments(c: pg.PoolClient, page: Page): Promise<Revie
       `select s.id, s.title, s.court, s.decided_on, s.status, s.roles_sampled, s.origin, s.scanned, cs.status as case_status,
               s.maybe_same_as is not null as maybe_same,
               (select count(*)::int from chunks k where k.source_id = s.id and k.kind <> 'headnote') as paragraphs,
-              ${REMOVED_NOTE} as removed_note
-         from sources s left join case_status_v cs on cs.source_id = s.id
-        where s.type = 'judgment' and s.visibility = 'shared'
-        order by s.title, s.id${tail.sql}`,
-      tail.params,
+              ${REMOVED_NOTE} as removed_note${keyColumns(JUDGMENT_ORDER)}
+         ${base} and ${JUDGMENT_TABS[query.tab]} and ${k.where}${k.tail}`,
+      [words, ...k.params],
     )
   ).rows;
-  const { rows: shown, nextCursor } = pageOf(rows, page);
+  const counts = (
+    await c.query<ReviewJudgmentList['counts']>(
+      `select count(*) filter (where ${JUDGMENT_TABS.todo})::int as todo,
+              count(*) filter (where ${JUDGMENT_TABS.done})::int as done,
+              count(*) filter (where ${JUDGMENT_TABS.all})::int as "all",
+              count(*) filter (where ${JUDGMENT_TABS.removed})::int as removed
+         ${base}`,
+      [words],
+    )
+  ).rows[0]!;
+  const { rows: shown, nextCursor } = keysetOf(rows, page, JUDGMENT_ORDER);
   return {
     nextCursor,
+    counts,
     judgments: shown.map((x) => ({
       id: x.id,
       title: x.title,

@@ -71,7 +71,12 @@ export const LibraryGapQuery = z.object({
   state: z.union([GapState, z.literal('waiting'), z.literal('all')]).default('waiting'),
 });
 export type LibraryGapQuery = z.infer<typeof LibraryGapQuery>;
-export const LibraryGapList = z.object({ gaps: z.array(LibraryGap), nextCursor: NextCursor });
+/** A page of gaps (keyset: most teachers, most asks, most recent); `counts` are each tab's size. */
+export const LibraryGapList = z.object({
+  gaps: z.array(LibraryGap),
+  nextCursor: NextCursor,
+  counts: z.object({ waiting: z.number().int(), answered: z.number().int(), all: z.number().int() }),
+});
 export type LibraryGapList = z.infer<typeof LibraryGapList>;
 
 /** PATCH /library/gaps/:id: the editor closes a gap (source loaded by hand, or not something we will hold) or reopens it. */
@@ -130,7 +135,16 @@ export const CaseStatusEntry = z.object({
   confirmedAt: z.string(),
 });
 
-/** GET /library/judgments */
+/**
+ * GET /library/judgments?tab=&q=&cursor=&limit= (keyset by title). Tabs: still to check, done, everything in the
+ * library, or removed; `q` matches words in the title. `counts` are each tab's size for the same search.
+ */
+export const JudgmentTab = z.enum(['todo', 'done', 'all', 'removed']);
+export type JudgmentTab = z.infer<typeof JudgmentTab>;
+export const ReviewJudgmentQuery = z.object({
+  tab: JudgmentTab.catch('todo'),
+  q: z.string().trim().max(120).optional().catch(undefined),
+});
 export const ReviewJudgmentList = z.object({
   judgments: z.array(
     z.object({
@@ -152,8 +166,15 @@ export const ReviewJudgmentList = z.object({
     }),
   ),
   nextCursor: NextCursor,
+  counts: z.object({
+    todo: z.number().int(),
+    done: z.number().int(),
+    all: z.number().int(),
+    removed: z.number().int(),
+  }),
 });
 export type ReviewJudgmentList = z.infer<typeof ReviewJudgmentList>;
+export type ReviewJudgmentItem = ReviewJudgmentList['judgments'][number];
 
 /** GET /library/judgments/:id */
 export const ReviewJudgment = z.object({
@@ -303,7 +324,12 @@ export const QueueReport = z.object({
   dueAt: z.string().nullable(),
 });
 export type QueueReport = z.infer<typeof QueueReport>;
-export const ReportQueue = z.object({ reports: z.array(QueueReport), open: z.number().int(), nextCursor: NextCursor });
+/** A page of reports (keyset: open oldest first, answered newest first); `counts` are each tab's size. */
+export const ReportQueue = z.object({
+  reports: z.array(QueueReport),
+  nextCursor: NextCursor,
+  counts: z.object({ open: z.number().int(), resolved: z.number().int() }),
+});
 export type ReportQueue = z.infer<typeof ReportQueue>;
 
 /** POST /library/reports/:id/resolve */
@@ -334,8 +360,10 @@ export const TopicCases = z.object({
       ),
     }),
   ),
+  /** A page of topics (keyset by subject and name), each with all its cases; null on the last page. */
+  nextCursor: NextCursor,
   /** Links not yet confirmed, across all topics. */
-  unconfirmed: z.number().int(),
+  counts: z.object({ unconfirmed: z.number().int() }),
 });
 export type TopicCases = z.infer<typeof TopicCases>;
 
@@ -409,7 +437,12 @@ export const LawMapping = z.object({
   createdAt: z.string(),
 });
 export type LawMapping = z.infer<typeof LawMapping>;
-export const LawMappingList = z.object({ mappings: z.array(LawMapping), unsigned: z.number().int() });
+/** A page of mapping rows (keyset: newest first); `counts` are each tab's size. */
+export const LawMappingList = z.object({
+  mappings: z.array(LawMapping),
+  nextCursor: NextCursor,
+  counts: z.object({ unsigned: z.number().int(), all: z.number().int() }),
+});
 export type LawMappingList = z.infer<typeof LawMappingList>;
 
 /**
@@ -419,7 +452,16 @@ export type LawMappingList = z.infer<typeof LawMappingList>;
  */
 export const LawTextStatus = z.enum(['processing', 'provisional', 'live', 'needs_review', 'retired']);
 
-/** GET /library/law-texts */
+/**
+ * GET /library/law-texts?tab=&q=&cursor=&limit= (keyset by kind and title). Tabs: still to check, done, everything not
+ * removed (pickers), or removed; `q` matches the title or the short name. `counts` for the same search.
+ */
+export const LawTextTab = z.enum(['todo', 'done', 'all', 'removed']);
+export type LawTextTab = z.infer<typeof LawTextTab>;
+export const LawTextQuery = z.object({
+  tab: LawTextTab.catch('todo'),
+  q: z.string().trim().max(120).optional().catch(undefined),
+});
 export const LawTextList = z.object({
   lawTexts: z.array(
     z.object({
@@ -442,6 +484,13 @@ export const LawTextList = z.object({
       note: z.string().nullable(),
     }),
   ),
+  nextCursor: NextCursor,
+  counts: z.object({
+    todo: z.number().int(),
+    done: z.number().int(),
+    all: z.number().int(),
+    removed: z.number().int(),
+  }),
 });
 export type LawTextList = z.infer<typeof LawTextList>;
 export type LawTextItem = LawTextList['lawTexts'][number];
@@ -504,7 +553,17 @@ export type AddFromIndiaCode = z.infer<typeof AddFromIndiaCode>;
  * the key sections and leading cases that teach it; the editor adds and renames topics and links sections and cases.
  * ------------------------------------------------------------------------------------------------------------- */
 
-/** GET /library/topics/coverage */
+/**
+ * GET /library/topics/coverage?subject=&q=&cursor=&limit=: topics weakest first (empty, partial, covered; then subject
+ * and name), a page at a time. `counts` are the ratings for the same subject and words; `subjects` lists every subject
+ * with how many topics match the words.
+ */
+export const TopicCoverageQuery = z.object({
+  subject: z.string().trim().max(60).optional().catch(undefined),
+  q: z.string().trim().max(120).optional().catch(undefined),
+  /** One topic only (the one open on her screen, fresh after a change). */
+  id: z.uuid().optional().catch(undefined),
+});
 export const TopicCoverage = z.object({
   topics: z.array(
     z.object({
@@ -533,6 +592,9 @@ export const TopicCoverage = z.object({
       ),
     }),
   ),
+  nextCursor: NextCursor,
+  counts: z.object({ empty: z.number().int(), partial: z.number().int(), covered: z.number().int() }),
+  subjects: z.array(z.object({ subject: z.string(), topics: z.number().int() })),
 });
 export type TopicCoverage = z.infer<typeof TopicCoverage>;
 export type TopicCoverageItem = TopicCoverage['topics'][number];

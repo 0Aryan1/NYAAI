@@ -8,7 +8,7 @@
  * A confirmed link makes the case must-cover in lectures on the topic; Explore shows it without the grey chip.
  *
  * Topic coverage and editing (LLD /library/concepts, ConceptEditor):
- *   GET    /library/topics/coverage                         every topic with its key sections and leading cases
+ *   GET    /library/topics/coverage?subject=&q=             a page of topics, weakest first, with ratings' totals
  *   POST   /library/concepts                                a new topic (201)
  *   PATCH  /library/concepts/:id                            rename, subject, other names
  *   POST   /library/concepts/:id/sections                   a section of a law text becomes a key section
@@ -17,8 +17,9 @@
  */
 import express from 'express';
 import { z } from 'zod';
-import { AddKeySection, SaveConcept, SavedConcept, TopicCases, TopicCoverage } from '@nyaai/shared';
+import { AddKeySection, SaveConcept, SavedConcept, TopicCases, TopicCoverage, TopicCoverageQuery } from '@nyaai/shared';
 import { requireRole } from '../middleware/auth.ts';
+import { keysetFrom } from '../lib/page.ts';
 import { confirmLink, listTopicCases, removeLink, restoreLink, unconfirmLink } from '../services/topics/review.ts';
 import {
   addKeySection,
@@ -36,7 +37,9 @@ export function topicsReviewRouter() {
   r.use(['/library/topics', '/library/concepts'], requireRole('library_editor'));
 
   r.get('/library/topics/coverage', async (req, res) => {
-    res.json(TopicCoverage.parse(await req.db!((c) => topicCoverage(c))));
+    const query = TopicCoverageQuery.parse(req.query);
+    const page = keysetFrom(req.query, { default: 50, max: 100 });
+    res.json(TopicCoverage.parse(await req.db!((c) => topicCoverage(c, query, page))));
   });
 
   r.post('/library/concepts', async (req, res) => {
@@ -75,7 +78,8 @@ export function topicsReviewRouter() {
 
   r.get('/library/topics', async (req, res) => {
     const show = z.enum(['unconfirmed', 'all']).catch('unconfirmed').parse(req.query.show);
-    res.json(TopicCases.parse(await req.db!((c) => listTopicCases(c, show))));
+    const page = keysetFrom(req.query, { default: 50, max: 100 });
+    res.json(TopicCases.parse(await req.db!((c) => listTopicCases(c, show, page))));
   });
 
   const link = (req: express.Request) => ({

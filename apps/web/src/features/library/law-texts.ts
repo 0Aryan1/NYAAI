@@ -1,6 +1,6 @@
 /**
  * The library editor's check of law texts (Acts and the Constitution), without the screen: what is still to do on
- * each, how the list is filtered and counted, and how missing sections and origins are put in words.
+ * one, and how missing sections and origins are put in words. The list's tabs, search and counts are the server's.
  */
 import type { LawTextItem } from '@nyaai/shared';
 
@@ -53,23 +53,6 @@ export function lawStillToDo(x: LawTextItem): string[] {
 }
 
 export const lawTodo = (x: LawTextItem) => lawStillToDo(x).length > 0;
-
-const inFilter = (x: LawTextItem, f: LawFilter) =>
-  f === 'removed' ? x.status === 'retired' : x.status !== 'retired' && (f === 'todo' ? lawTodo(x) : !lawTodo(x));
-
-/** The list as she filtered it, and by words in the title or the Act's name. */
-export function filterLawTexts(all: LawTextItem[], filter: LawFilter, q: string): LawTextItem[] {
-  const words = q.trim().toLowerCase();
-  return all
-    .filter((x) => inFilter(x, filter))
-    .filter((x) => !words || `${x.title} ${x.actName ?? ''}`.toLowerCase().includes(words));
-}
-
-export const lawCounts = (all: LawTextItem[]) => ({
-  todo: all.filter((x) => inFilter(x, 'todo')).length,
-  done: all.filter((x) => inFilter(x, 'done')).length,
-  removed: all.filter((x) => inFilter(x, 'removed')).length,
-});
 
 /** The one question for this text, in plain words: what checking it means. */
 export function checkQuestion(x: LawTextItem): { title: string; body: string; action: 'approve' | 'sampled' } | null {

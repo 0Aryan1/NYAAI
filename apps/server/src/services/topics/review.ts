@@ -6,16 +6,40 @@
 import type pg from 'pg';
 import type { TopicCases } from '@nyaai/shared';
 import { AppError } from '../../errors.ts';
+import { keyColumns, keysetOf, keysetSql, type KeysetPage, type SortKey } from '../../lib/page.ts';
 
 const notLinked = () => new AppError('NOT_FOUND', 'That case is not linked to this topic.');
 
-/** Topics with their leading cases: those still to confirm, or all. */
-export async function listTopicCases(c: pg.PoolClient, show: 'unconfirmed' | 'all'): Promise<TopicCases> {
+const TOPIC_ORDER: SortKey[] = [
+  { expr: 'lc.subject', dir: 'asc' },
+  { expr: 'lc.name', dir: 'asc' },
+  { expr: 'lc.id', dir: 'asc' },
+];
+
+/**
+ * Topics with their leading cases, a page of topics at a time (by subject and name): those with a case still to
+ * confirm, or all with a case. Each topic comes with all its cases (a handful), so a topic is never split.
+ */
+export async function listTopicCases(
+  c: pg.PoolClient,
+  show: 'unconfirmed' | 'all',
+  page: KeysetPage,
+): Promise<TopicCases> {
+  const linked = `exists (select 1 from concept_links l join sources s on s.id = l.source_id
+      where l.concept_id = lc.id and l.kind = 'leading_case' and s.status <> 'retired'
+        and ($1 = 'all' or l.confirmed_at is null))`;
+  const k = keysetSql(TOPIC_ORDER, page, 2);
+  const concepts = (
+    await c.query<{ id: string; name: string; subject: string }>(
+      `select lc.id, lc.name, lc.subject${keyColumns(TOPIC_ORDER)} from legal_concepts lc
+        where ${linked} and ${k.where}${k.tail}`,
+      [show, ...k.params],
+    )
+  ).rows;
+  const { rows: shown, nextCursor } = keysetOf(concepts, page, TOPIC_ORDER);
   const rows = (
     await c.query<{
       concept_id: string;
-      name: string;
-      subject: string;
       source_id: string;
       title: string;
       court: string | null;
@@ -23,12 +47,12 @@ export async function listTopicCases(c: pg.PoolClient, show: 'unconfirmed' | 'al
       confirmed_at: Date | null;
       confirmed_by: string | null;
     }>(
-      `select lc.id as concept_id, lc.name, lc.subject, s.id as source_id, s.title, s.court, s.decided_on, l.confirmed_at, u.name as confirmed_by
-         from concept_links l join legal_concepts lc on lc.id = l.concept_id join sources s on s.id = l.source_id
-         left join users u on u.id = l.confirmed_by
-        where l.kind = 'leading_case' and s.status <> 'retired' and ($1 = 'all' or l.confirmed_at is null)
-        order by lc.subject, lc.name, s.decided_on nulls last, s.title`,
-      [show],
+      `select l.concept_id, s.id as source_id, s.title, s.court, s.decided_on, l.confirmed_at, u.name as confirmed_by
+         from concept_links l join sources s on s.id = l.source_id left join users u on u.id = l.confirmed_by
+        where l.kind = 'leading_case' and s.status <> 'retired' and l.concept_id = any($2)
+          and ($1 = 'all' or l.confirmed_at is null)
+        order by s.decided_on nulls last, s.title`,
+      [show, shown.map((x) => x.id)],
     )
   ).rows;
   const unconfirmed = (
@@ -36,10 +60,11 @@ export async function listTopicCases(c: pg.PoolClient, show: 'unconfirmed' | 'al
       "select count(*)::int n from concept_links l join sources s on s.id = l.source_id where l.kind = 'leading_case' and l.confirmed_at is null and s.status <> 'retired'",
     )
   ).rows[0]!.n;
-  const topics = new Map<string, TopicCases['topics'][number]>();
-  for (const x of rows) {
-    const t = topics.get(x.concept_id) ?? { conceptId: x.concept_id, name: x.name, subject: x.subject, cases: [] };
-    t.cases.push({
+  const topics = new Map<string, TopicCases['topics'][number]>(
+    shown.map((x) => [x.id, { conceptId: x.id, name: x.name, subject: x.subject, cases: [] }]),
+  );
+  for (const x of rows)
+    topics.get(x.concept_id)?.cases.push({
       sourceId: x.source_id,
       title: x.title,
       court: x.court,
@@ -47,9 +72,7 @@ export async function listTopicCases(c: pg.PoolClient, show: 'unconfirmed' | 'al
       confirmedAt: x.confirmed_at?.toISOString() ?? null,
       confirmedBy: x.confirmed_by,
     });
-    topics.set(x.concept_id, t);
-  }
-  return { topics: [...topics.values()], unconfirmed };
+  return { topics: [...topics.values()], nextCursor, counts: { unconfirmed } };
 }
 
 /** She confirms the case belongs to the topic (who and when are kept). */

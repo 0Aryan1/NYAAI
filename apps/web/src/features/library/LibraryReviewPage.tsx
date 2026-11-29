@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router';
 import { Check, CircleHelp, ExternalLink, FilePlus, Search, ShieldCheck, Undo2 } from 'lucide-react';
@@ -14,10 +14,8 @@ import { CaseStatusCard } from './CaseStatusCard';
 import {
   checklistSteps,
   citationsOf,
-  filterJudgments,
   OPINION_LABELS,
   originLabel,
-  reviewCounts,
   ROLE_LABELS,
   ROLES,
   stillToDo,
@@ -30,6 +28,12 @@ import { ErrorText } from '@/shared/ui/error-text';
 import { FinishAgain } from './FinishAgain';
 import { RemoveSource } from './RemoveSource';
 import { UploadJudgment } from './UploadJudgment';
+import { usePagedList } from '@/shared/hooks/usePagedList';
+import { useDebounced } from '@/shared/hooks/useDebounced';
+import { ShowMore } from '@/shared/ui/show-more';
+import type { ReviewJudgmentList } from '@nyaai/shared';
+
+const judgmentsOf = (p: ReviewJudgmentList) => p.judgments;
 
 /** The three checks that move a judgment to "Done", each with a jump to where it is done. */
 function Checklist({ steps }: { steps: ChecklistStep[] }) {
@@ -83,16 +87,21 @@ function Checklist({ steps }: { steps: ChecklistStep[] }) {
  */
 export function LibraryReviewPage() {
   const qc = useQueryClient();
-  const list = useQuery({ queryKey: queryKeys.reviewJudgments, queryFn: api.reviewJudgments });
   // Opened from a wrong-fact report: that judgment, whatever its state.
   const [params] = useSearchParams();
   const [selected, setSelected] = useState<string | null>(params.get('judgment'));
   const [adding, setAdding] = useState(false);
   const [filter, setFilter] = useState<Filter>(params.get('judgment') ? 'all' : 'todo');
   const [q, setQ] = useState('');
+  const words = useDebounced(q.trim());
   const [allCitations, setAllCitations] = useState(false);
-  const all = useMemo(() => list.data?.judgments ?? [], [list.data]);
-  const shown = useMemo(() => filterJudgments(all, filter, q), [all, filter, q]);
+  // The server pages, filters and counts the list (tabs and words); the screen shows what has loaded.
+  const list = usePagedList({
+    queryKey: queryKeys.reviewJudgments(filter, words),
+    fetchPage: (cursor) => api.reviewJudgments({ tab: filter, q: words, cursor }),
+    itemsOf: judgmentsOf,
+  });
+  const shown = list.items;
   const current = selected ?? shown[0]?.id ?? null;
   // Hold on to the judgment on screen. Without this, finishing a check refetches the list, the first entry changes,
   // and the screen jumps to a different judgment as if hers had vanished.
@@ -132,7 +141,7 @@ export function LibraryReviewPage() {
   };
   const j = detail.data;
   const cites = citationsOf(j?.citation ?? null);
-  const counts = reviewCounts(all);
+  const counts = list.first?.counts;
 
   return (
     <div className="flex h-full">
@@ -165,10 +174,10 @@ export function LibraryReviewPage() {
           }}
           className="px-2"
           options={[
-            { value: 'todo', label: 'To check', count: counts.todo },
-            { value: 'done', label: 'Done', count: counts.done },
-            { value: 'all', label: 'All', count: counts.all },
-            { value: 'removed', label: 'Removed', count: counts.removed },
+            { value: 'todo', label: 'To check', count: counts?.todo },
+            { value: 'done', label: 'Done', count: counts?.done },
+            { value: 'all', label: 'All', count: counts?.all },
+            { value: 'removed', label: 'Removed', count: counts?.removed },
           ]}
         />
         <ul className="min-h-0 flex-1 relative overflow-y-auto p-2">
@@ -232,13 +241,23 @@ export function LibraryReviewPage() {
               </button>
             </li>
           ))}
+          <li>
+            <ShowMore
+              shown={shown.length}
+              total={counts?.[filter]}
+              hasMore={list.hasMore}
+              loading={list.loadingMore}
+              error={list.moreError}
+              onMore={list.showMore}
+              what="judgments"
+            />
+          </li>
         </ul>
       </nav>
 
       <main className="min-w-0 flex-1 relative overflow-y-auto bg-bg px-6 py-8 lg:px-10">
         {adding ? (
           <UploadJudgment
-            judgments={all.filter((x) => x.status !== 'retired')}
             onDone={(id) => {
               select(id);
               setAdding(false);
@@ -257,7 +276,9 @@ export function LibraryReviewPage() {
             <LoadError what="This judgment" onRetry={() => void detail.refetch()} className="mx-auto max-w-3xl" />
           ) : (
             <p className="text-muted">
-              {all.length === 0 && list.isSuccess ? 'No judgments in the library yet.' : 'Choose a judgment.'}
+              {counts?.all === 0 && counts.removed === 0 && !words
+                ? 'No judgments in the library yet.'
+                : 'Choose a judgment.'}
             </p>
           )
         ) : (

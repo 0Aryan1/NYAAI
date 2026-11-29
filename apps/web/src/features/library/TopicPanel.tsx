@@ -13,6 +13,8 @@ import { ConfirmInline } from '@/shared/ui/confirm-inline';
 import { ErrorText } from '@/shared/ui/error-text';
 import { Pill } from '@/shared/ui/pill';
 import { parseAliases, stillNeeds } from './coverage';
+import { JudgmentPicker } from './JudgmentPicker';
+import { useDebounced } from '@/shared/hooks/useDebounced';
 
 const field = 'w-full rounded-control border border-border bg-bg px-3 py-2 text-sm';
 const sectionLabel = (n: string | null) => (n ? (/^\d/.test(n) ? `s. ${n}` : n) : 'whole text');
@@ -71,13 +73,20 @@ function Rename({ topic, onDone }: { topic: TopicCoverageItem; onDone: () => voi
 }
 
 function AddSection({ conceptId, onAdded }: { conceptId: string; onAdded: () => void }) {
-  const texts = useQuery({ queryKey: queryKeys.lawTexts, queryFn: api.lawTexts });
-  const [sourceId, setSourceId] = useState('');
+  const [act, setAct] = useState<{ id: string; title: string } | null>(null);
+  const [find, setFind] = useState('');
+  const words = useDebounced(find.trim());
+  // The Acts are found on the server by words in their name (the library is too large to list whole).
+  const acts = useQuery({
+    queryKey: queryKeys.lawTextSearch(words),
+    queryFn: () => api.lawTexts({ tab: 'all', q: words, limit: 8 }),
+    enabled: !act && words.length >= 2,
+  });
   const [number, setNumber] = useState('');
   const text = useQuery({
-    queryKey: queryKeys.lawText(sourceId),
-    queryFn: () => api.lawText(sourceId),
-    enabled: !!sourceId,
+    queryKey: queryKeys.lawText(act?.id ?? ''),
+    queryFn: () => api.lawText(act!.id),
+    enabled: !!act,
   });
   const wanted = number
     .trim()
@@ -85,42 +94,70 @@ function AddSection({ conceptId, onAdded }: { conceptId: string; onAdded: () => 
     .toUpperCase();
   const match = wanted ? text.data?.sectionList.find((s) => (s.number ?? '').toUpperCase() === wanted) : undefined;
   const add = useMutation({
-    mutationFn: () => api.addKeySection(conceptId, { sourceId, section: wanted }),
+    mutationFn: () => api.addKeySection(conceptId, { sourceId: act!.id, section: wanted }),
     onSuccess: () => {
       setNumber('');
       onAdded();
     },
   });
-  const options = (texts.data?.lawTexts ?? []).filter((t) => t.status !== 'retired');
   return (
     <div className="space-y-2 rounded-control border border-border bg-bg p-3">
-      <div className="grid gap-2 sm:grid-cols-[1fr_7rem_auto]">
-        <label className="block text-sm">
-          <span className="sr-only">Law text</span>
-          <select value={sourceId} onChange={(e) => setSourceId(e.target.value)} className={field}>
-            <option value="">Choose the Act…</option>
-            {options.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.title}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="block text-sm">
-          <span className="sr-only">Section number</span>
-          <input
-            value={number}
-            onChange={(e) => setNumber(e.target.value)}
-            placeholder="Section, e.g. 52"
-            className={field}
-          />
-        </label>
-        <Button size="sm" disabled={!match || add.isPending} onClick={() => add.mutate()}>
-          <Plus className="size-4" aria-hidden />
-          Add section
-        </Button>
-      </div>
-      {sourceId && wanted && text.isSuccess && (
+      {act ? (
+        <p className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="font-medium">{act.title}</span>
+          <Button size="sm" variant="ghost" onClick={() => setAct(null)}>
+            Another Act
+          </Button>
+        </p>
+      ) : (
+        <>
+          <label className="block text-sm">
+            <span className="sr-only">Find the Act</span>
+            <input
+              value={find}
+              onChange={(e) => setFind(e.target.value)}
+              placeholder="Find the Act by name"
+              className={field}
+            />
+          </label>
+          {(acts.data?.lawTexts ?? []).length > 0 && (
+            <ul className="divide-y divide-border rounded-control border border-border bg-surface">
+              {acts.data!.lawTexts.map((t) => (
+                <li key={t.id}>
+                  <button
+                    type="button"
+                    onClick={() => setAct({ id: t.id, title: t.title })}
+                    className="w-full px-3 py-2 text-left text-sm hover:bg-bg"
+                  >
+                    {t.title}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {words.length >= 2 && acts.isSuccess && acts.data.lawTexts.length === 0 && (
+            <p className="text-xs text-muted">No law text in the library matches “{words}”. Add it on Law texts.</p>
+          )}
+        </>
+      )}
+      {act && (
+        <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
+          <label className="block text-sm">
+            <span className="sr-only">Section number</span>
+            <input
+              value={number}
+              onChange={(e) => setNumber(e.target.value)}
+              placeholder="Section, e.g. 52"
+              className={field}
+            />
+          </label>
+          <Button size="sm" disabled={!match || add.isPending} onClick={() => add.mutate()}>
+            <Plus className="size-4" aria-hidden />
+            Add section
+          </Button>
+        </div>
+      )}
+      {act && wanted && text.isSuccess && (
         <p className="text-xs text-muted">{match ? match.title : `No section ${wanted} in this text.`}</p>
       )}
       <ErrorText error={add.error} fallback="Not added. Try again." />
@@ -129,58 +166,27 @@ function AddSection({ conceptId, onAdded }: { conceptId: string; onAdded: () => 
 }
 
 function AddCase({ topic, onAdded }: { topic: TopicCoverageItem; onAdded: () => void }) {
-  const judgments = useQuery({ queryKey: queryKeys.reviewJudgments, queryFn: api.reviewJudgments });
-  const [q, setQ] = useState('');
   const linked = useMemo(() => new Set(topic.leadingCases.map((c) => c.sourceId)), [topic.leadingCases]);
-  const words = q.trim().toLowerCase();
-  const found =
-    words.length >= 2
-      ? (judgments.data?.judgments ?? [])
-          .filter((j) => j.status !== 'retired' && !linked.has(j.id) && j.title.toLowerCase().includes(words))
-          .slice(0, 8)
-      : [];
   const add = useMutation({
     mutationFn: (sourceId: string) => api.addLeadingCase(topic.conceptId, sourceId),
-    onSuccess: () => {
-      setQ('');
-      onAdded();
-    },
+    onSuccess: onAdded,
   });
   return (
     <div className="space-y-2 rounded-control border border-border bg-bg p-3">
-      <label className="block text-sm">
-        <span className="sr-only">Find a judgment in the library</span>
-        <input
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          placeholder="Find a judgment in the library by name"
-          className={field}
-        />
-      </label>
-      {found.length > 0 && (
-        <ul className="divide-y divide-border rounded-control border border-border bg-surface">
-          {found.map((j) => (
-            <li key={j.id} className="flex items-center gap-2 px-3 py-2 text-sm">
-              <span className="min-w-0 flex-1">
-                {j.title}
-                <span className="text-muted"> · {j.decidedOn?.slice(0, 4)}</span>
-              </span>
-              <Button size="sm" disabled={add.isPending} onClick={() => add.mutate(j.id)}>
-                Add as a leading case
-              </Button>
-            </li>
-          ))}
-        </ul>
-      )}
-      {words.length >= 2 && judgments.isSuccess && found.length === 0 && (
-        <p className="text-xs text-muted">
-          No judgment in the library matches. Add it on the{' '}
-          <Link to="/library/judgments" className="text-accent hover:underline">
-            Judgments
-          </Link>{' '}
-          page first (upload it), then link it here.
-        </p>
-      )}
+      <JudgmentPicker
+        label="Find a judgment in the library by name"
+        action="Add as a leading case"
+        exclude={linked}
+        busy={add.isPending}
+        onPick={(j) => add.mutate(j.id)}
+      />
+      <p className="text-xs text-muted">
+        Not in the library? Add it on the{' '}
+        <Link to="/library/judgments" className="text-accent hover:underline">
+          Judgments
+        </Link>{' '}
+        page first (upload it), then link it here.
+      </p>
       <ErrorText error={add.error} fallback="Not added. Try again." />
     </div>
   );

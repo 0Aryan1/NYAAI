@@ -138,10 +138,10 @@ The lists move from the earlier offset cursor to keyset in the library-editor an
 | POST           | /library/sources                                                       | Load a source (202)                        |
 | GET            | /library/sources/:id                                                   | Its loading status                         |
 | POST           | /library/uploads/judgment · GET /library/uploads/:jobId                | Upload a judgment PDF (202) · its progress |
-| GET            | /library/judgments (paged) · /library/judgments/:id                    | Judgments to review · one judgment         |
+| GET            | /library/judgments?tab=&q= (paged) · /library/judgments/:id            | Judgments to review · one judgment         |
 | PATCH          | /library/paragraphs/:id                                                | Correct a paragraph's role                 |
 | GET            | /library/overview                                                      | What waits on each desk (library home)     |
-| GET            | /library/law-texts · /library/law-texts/:id                            | Acts and the Constitution to check · one   |
+| GET            | /library/law-texts?tab=&q= (paged) · /library/law-texts/:id            | Acts and the Constitution to check · one   |
 | POST           | /library/law-texts/:id/approve · /checked                              | Approve a lookup's text · sampled          |
 | POST           | /library/law-texts/:id/reload                                          | Read the stored original again (202)       |
 | POST           | /library/sources/:id/retire · /restore                                 | Remove a wrong source · put it back        |
@@ -149,18 +149,18 @@ The lists move from the earlier offset cursor to keyset in the library-editor an
 | GET            | /library/india-code?q=                                                 | Central Acts on India Code, held or not    |
 | POST           | /library/law-texts/india-code                                          | Load the Act she chose (202)               |
 | POST           | /library/judgments/:id/roles-checked · /approve · /same-case · /status | The review checks                          |
-| GET            | /library/topics                                                        | Leading cases of each topic                |
+| GET            | /library/topics?show= (paged by topic)                                 | Leading cases of each topic                |
 | POST · DELETE  | /library/topics/:conceptId/cases/:sourceId[/confirm]                   | Confirm · undo · put back · remove         |
-| GET            | /library/topics/coverage                                               | Every topic with its sections and cases    |
+| GET            | /library/topics/coverage?subject=&q=&id= (paged)                       | Topics weakest first, sections and cases   |
 | POST · PATCH   | /library/concepts · /library/concepts/:id                              | A new topic (201) · rename, other names    |
 | POST · DELETE  | /library/concepts/:id/sections[/:chunkId]                              | Link a key section · unlink it             |
 | POST           | /library/concepts/:id/cases/:sourceId                                  | Link a confirmed leading case              |
-| GET            | /library/gaps (paged)                                                  | What the library could not answer          |
+| GET            | /library/gaps?state= (paged)                                           | What the library could not answer          |
 | PATCH          | /library/gaps/:id                                                      | Close or reopen                            |
 | POST           | /library/gaps/:id/lookup                                               | Look again (202)                           |
-| GET · POST     | /library/mappings                                                      | Old ↔ new law rows · a new row (201)       |
+| GET · POST     | /library/mappings?show= (paged) · /library/mappings                    | Old ↔ new law rows · a new row (201)       |
 | PATCH · DELETE | /library/mappings/:id                                                  | Change (removes the signature) · remove    |
 | POST · DELETE  | /library/mappings/:id/sign                                             | Sign · undo the signature                  |
-| GET            | /library/reports (paged)                                               | Wrong-fact reports                         |
+| GET            | /library/reports?state= (paged)                                        | Wrong-fact reports                         |
 | POST           | /library/reports/:id/resolve                                           | The editor's answer                        |
 | POST           | /library/search                                                        | Check retrieval by hand                    |

@@ -5,6 +5,8 @@ import {
   IndiaCodeCandidates,
   SourceStatus,
   type AddFromIndiaCode,
+  type JudgmentTab,
+  type LawTextTab,
   type CreateSourceRequest,
   JobStarted,
   LawText,
@@ -33,11 +35,14 @@ import {
   type UploadJudgmentQuery,
 } from '@nyaai/shared';
 import { call, sendFile } from './http';
+import { withQuery } from './paging';
 
 export const libraryApi = {
   /** What is waiting on each of the library team's desks (the library home). */
   libraryOverview: () => call('GET', '/library/overview', { parse: (v) => LibraryOverview.parse(v) }),
-  reviewJudgments: () => call('GET', '/library/judgments', { parse: (v) => ReviewJudgmentList.parse(v) }),
+  /** A page of judgments (keyset): a tab and words, and the cursor of the page before (null for the first). */
+  reviewJudgments: (p: { tab: JudgmentTab; q?: string; cursor?: string | null; limit?: number }) =>
+    call('GET', withQuery('/library/judgments', p), { parse: (v) => ReviewJudgmentList.parse(v) }),
   reviewJudgment: (id: string) => call('GET', `/library/judgments/${id}`, { parse: (v) => ReviewJudgment.parse(v) }),
   setParagraphRole: (chunkId: string, role: ParaRole) =>
     call<void>('PATCH', `/library/paragraphs/${chunkId}`, { body: { role } }),
@@ -46,7 +51,9 @@ export const libraryApi = {
   sameCase: ({ id, same }: { id: string; same: boolean }) =>
     call<void>('POST', `/library/judgments/${id}/same-case`, { body: { same } }),
   setCaseStatus: (id: string, body: SetCaseStatus) => call<void>('POST', `/library/judgments/${id}/status`, { body }),
-  lawTexts: () => call('GET', '/library/law-texts', { parse: (v) => LawTextList.parse(v) }),
+  /** A page of law texts (keyset): a tab and words, and the cursor of the page before. */
+  lawTexts: (p: { tab: LawTextTab; q?: string; cursor?: string | null; limit?: number }) =>
+    call('GET', withQuery('/library/law-texts', p), { parse: (v) => LawTextList.parse(v) }),
   lawText: (id: string) => call('GET', `/library/law-texts/${id}`, { parse: (v) => LawText.parse(v) }),
   approveLawText: (id: string) => call<void>('POST', `/library/law-texts/${id}/approve`),
   lawTextChecked: (id: string) => call<void>('POST', `/library/law-texts/${id}/checked`),
@@ -75,13 +82,13 @@ export const libraryApi = {
   },
   uploadStatus: (jobId: string) =>
     call('GET', `/library/uploads/${encodeURIComponent(jobId)}`, { parse: (v) => UploadJudgmentStatus.parse(v) }),
-  libraryGaps: (state: 'waiting' | 'answered' | 'all') =>
-    call('GET', `/library/gaps?state=${state}`, { parse: (v) => LibraryGapList.parse(v) }),
+  libraryGaps: (state: 'waiting' | 'answered' | 'all', cursor: string | null = null) =>
+    call('GET', withQuery('/library/gaps', { state, cursor }), { parse: (v) => LibraryGapList.parse(v) }),
   lookupGap: (id: string) => call('POST', `/library/gaps/${id}/lookup`, { parse: (v) => GapLookupResponse.parse(v) }),
   updateGap: (id: string, body: UpdateGapRequest) =>
     call('PATCH', `/library/gaps/${id}`, { body, parse: (v) => LibraryGap.parse(v) }),
-  topicCases: (show: 'unconfirmed' | 'all') =>
-    call('GET', `/library/topics?show=${show}`, { parse: (v) => TopicCases.parse(v) }),
+  topicCases: (show: 'unconfirmed' | 'all', cursor: string | null = null) =>
+    call('GET', withQuery('/library/topics', { show, cursor }), { parse: (v) => TopicCases.parse(v) }),
   confirmTopicCase: (conceptId: string, sourceId: string) =>
     call<void>('POST', `/library/topics/${conceptId}/cases/${sourceId}/confirm`),
   unconfirmTopicCase: (conceptId: string, sourceId: string) =>
@@ -90,7 +97,8 @@ export const libraryApi = {
     call<void>('DELETE', `/library/topics/${conceptId}/cases/${sourceId}`),
   restoreTopicCase: (conceptId: string, sourceId: string) =>
     call<void>('POST', `/library/topics/${conceptId}/cases/${sourceId}`),
-  topicCoverage: () => call('GET', '/library/topics/coverage', { parse: (v) => TopicCoverage.parse(v) }),
+  topicCoverage: (p: { subject?: string; q?: string; id?: string; cursor?: string | null; limit?: number } = {}) =>
+    call('GET', withQuery('/library/topics/coverage', p), { parse: (v) => TopicCoverage.parse(v) }),
   createConcept: (body: SaveConcept) =>
     call('POST', '/library/concepts', { body, parse: (v) => SavedConcept.parse(v) }),
   updateConcept: (id: string, body: SaveConcept) => call<void>('PATCH', `/library/concepts/${id}`, { body }),
@@ -101,8 +109,8 @@ export const libraryApi = {
   /** A judgment she chose becomes a confirmed leading case of the topic. */
   addLeadingCase: (conceptId: string, sourceId: string) =>
     call<void>('POST', `/library/concepts/${conceptId}/cases/${sourceId}`),
-  lawMappings: (show: 'unsigned' | 'all') =>
-    call('GET', `/library/mappings?show=${show}`, { parse: (v) => LawMappingList.parse(v) }),
+  lawMappings: (show: 'unsigned' | 'all', cursor: string | null = null) =>
+    call('GET', withQuery('/library/mappings', { show, cursor }), { parse: (v) => LawMappingList.parse(v) }),
   addLawMapping: (body: SaveLawMapping) =>
     call('POST', '/library/mappings', { body, parse: (v) => LawMapping.parse(v) }),
   editLawMapping: (id: string, body: SaveLawMapping) =>
@@ -111,8 +119,8 @@ export const libraryApi = {
   unsignLawMapping: (id: string) =>
     call('DELETE', `/library/mappings/${id}/sign`, { parse: (v) => LawMapping.parse(v) }),
   removeLawMapping: (id: string) => call<void>('DELETE', `/library/mappings/${id}`),
-  reportQueue: (state: 'open' | 'resolved') =>
-    call('GET', `/library/reports?state=${state}`, { parse: (v) => ReportQueue.parse(v) }),
+  reportQueue: (state: 'open' | 'resolved', cursor: string | null = null) =>
+    call('GET', withQuery('/library/reports', { state, cursor }), { parse: (v) => ReportQueue.parse(v) }),
   resolveReport: (id: string, body: ResolveReport) =>
     call('POST', `/library/reports/${id}/resolve`, { body, parse: (v) => ResolveReportResponse.parse(v) }),
 };
@@ -121,18 +129,24 @@ export const libraryApi = {
 export const libraryKeys = {
   reviewAll: ['review'] as const,
   libraryOverview: ['review', 'overview'] as const,
-  reviewJudgments: ['review', 'judgments'] as const,
+  reviewJudgmentsAll: ['review', 'judgments'] as const,
+  reviewJudgments: (tab: string, q: string) => ['review', 'judgments', 'list', tab, q] as const,
+  /** A search for a picker (a judgment to replace, a case to link): its own key, never a page of the desk's list. */
+  judgmentSearch: (q: string) => ['review', 'judgments', 'search', q] as const,
   reviewJudgment: (id: string) => ['review', 'judgment', id] as const,
   uploadStatus: (jobId: string) => ['review', 'upload', jobId] as const,
   lawTextsAll: ['review', 'lawTexts'] as const,
-  lawTexts: ['review', 'lawTexts', 'list'] as const,
+  lawTexts: (tab: string, q: string) => ['review', 'lawTexts', 'list', tab, q] as const,
+  lawTextSearch: (q: string) => ['review', 'lawTexts', 'search', q] as const,
   lawText: (id: string) => ['review', 'lawTexts', 'one', id] as const,
   indiaCode: (q: string) => ['review', 'indiaCode', q] as const,
   gapsAll: ['review', 'gaps'] as const,
   gaps: (state: string) => ['review', 'gaps', state] as const,
   topicCasesAll: ['review', 'topics'] as const,
-  topicCases: (show: string) => ['review', 'topics', show] as const,
-  topicCoverage: ['review', 'topics', 'coverage'] as const,
+  topicCases: (show: string) => ['review', 'topics', 'cases', show] as const,
+  topicCoverageAll: ['review', 'topics', 'coverage'] as const,
+  topicCoverage: (subject: string, q: string) => ['review', 'topics', 'coverage', 'list', subject, q] as const,
+  topicCoverageOne: (id: string) => ['review', 'topics', 'coverage', 'one', id] as const,
   lawMappingsAll: ['review', 'mappings'] as const,
   lawMappings: (show: string) => ['review', 'mappings', show] as const,
   reportQueue: (state: string) => ['review', 'reports', state] as const,

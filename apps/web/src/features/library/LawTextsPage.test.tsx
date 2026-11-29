@@ -37,7 +37,11 @@ const detail: LawText = {
 };
 
 function setup() {
-  vi.spyOn(api, 'lawTexts').mockResolvedValue({ lawTexts: [hsa] });
+  vi.spyOn(api, 'lawTexts').mockResolvedValue({
+    lawTexts: [hsa],
+    nextCursor: null,
+    counts: { todo: 1, done: 17, all: 18, removed: 0 },
+  });
   vi.spyOn(api, 'lawText').mockResolvedValue(detail);
   const approve = vi.spyOn(api, 'approveLawText').mockResolvedValue(undefined);
   const retire = vi.spyOn(api, 'retireSource').mockResolvedValue(undefined);

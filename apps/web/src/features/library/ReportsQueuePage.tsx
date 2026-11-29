@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient, type InfiniteData } from '@tanstack/react-query';
 import { CheckCircle2, Clock, ExternalLink, Flag } from 'lucide-react';
 import type { QueueReport, ReportOutcome, ReportQueue } from '@nyaai/shared';
 import { api, queryKeys } from '@/shared/api/client';
@@ -11,6 +11,9 @@ import { PageHeader } from '@/shared/ui/page';
 import { Pill } from '@/shared/ui/pill';
 import { EmptyState, ListSkeleton, LoadError } from '@/shared/ui/states';
 import { Tabs } from '@/shared/ui/tabs';
+import { mapPages } from '@/shared/api/paging';
+import { usePagedList } from '@/shared/hooks/usePagedList';
+import { ShowMore } from '@/shared/ui/show-more';
 import { Mark } from '@/shared/ui/highlighted-passage';
 import { formatDateTime } from '@/shared/lib/format';
 import { errorText } from '@/shared/lib/errors';
@@ -49,8 +52,12 @@ function ReportCard({ r }: { r: QueueReport }) {
       );
       // The card stays where it is with her confirmation (not whisked out of the list); the count drops, and the
       // "Answered" tab is fresh when she opens it.
-      qc.setQueryData<ReportQueue>(queryKeys.reportQueue('open'), (old) =>
-        old ? { ...old, open: Math.max(0, old.open - 1) } : old,
+      // The answered report stays on screen (with her answer); the tab counts move by one on every loaded page.
+      qc.setQueryData<InfiniteData<ReportQueue, string | null>>(queryKeys.reportQueue('open'), (old) =>
+        mapPages(old, (p) => ({
+          ...p,
+          counts: { open: Math.max(0, p.counts.open - 1), resolved: p.counts.resolved + 1 },
+        })),
       );
       void qc.invalidateQueries({ queryKey: queryKeys.reportQueue('resolved') });
     },
@@ -148,10 +155,17 @@ function ReportCard({ r }: { r: QueueReport }) {
  * due within a day. Her answer reaches the teacher's line; a fixed source re-flags every line resting on it, and the
  * case joins the gold set.
  */
+const reportsOf = (p: ReportQueue) => p.reports;
+
 export function ReportsQueuePage() {
   const [state, setState] = useState<'open' | 'resolved'>('open');
-  const q = useQuery({ queryKey: queryKeys.reportQueue(state), queryFn: () => api.reportQueue(state) });
-  const list = q.data?.reports ?? [];
+  const q = usePagedList({
+    queryKey: queryKeys.reportQueue(state),
+    fetchPage: (cursor) => api.reportQueue(state, cursor),
+    itemsOf: reportsOf,
+  });
+  const list = q.items;
+  const counts = q.first?.counts;
   return (
     <div className="mx-auto max-w-3xl">
       <PageHeader
@@ -165,8 +179,8 @@ export function ReportsQueuePage() {
         onChange={setState}
         className="mt-4"
         options={[
-          { value: 'open', label: 'To answer', count: q.data && state === 'open' ? q.data.open : undefined },
-          { value: 'resolved', label: 'Answered' },
+          { value: 'open', label: 'To answer', count: counts?.open },
+          { value: 'resolved', label: 'Answered', count: counts?.resolved },
         ]}
       />
       <div className="mt-4">
@@ -182,6 +196,15 @@ export function ReportsQueuePage() {
             <ReportCard key={r.id} r={r} />
           ))}
         </ul>
+        <ShowMore
+          shown={list.length}
+          total={counts?.[state]}
+          hasMore={q.hasMore}
+          loading={q.loadingMore}
+          error={q.moreError}
+          onMore={q.showMore}
+          what="reports"
+        />
       </div>
     </div>
   );

@@ -10,7 +10,8 @@ const S = '22222222-2222-4222-8222-222222222222';
 
 function setup() {
   vi.spyOn(api, 'topicCases').mockResolvedValue({
-    unconfirmed: 1,
+    nextCursor: null,
+    counts: { unconfirmed: 1 },
     topics: [
       {
         conceptId: C,
@@ -32,7 +33,12 @@ function setup() {
   const remove = vi.spyOn(api, 'removeTopicCase').mockResolvedValue(undefined);
   const restore = vi.spyOn(api, 'restoreTopicCase').mockResolvedValue(undefined);
   const confirm = vi.spyOn(api, 'confirmTopicCase').mockResolvedValue(undefined);
-  vi.spyOn(api, 'topicCoverage').mockResolvedValue({ topics: [] });
+  vi.spyOn(api, 'topicCoverage').mockResolvedValue({
+    topics: [],
+    nextCursor: null,
+    counts: { empty: 0, partial: 0, covered: 0 },
+    subjects: [],
+  });
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <MemoryRouter>

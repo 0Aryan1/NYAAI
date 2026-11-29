@@ -8,7 +8,7 @@ import type pg from 'pg';
 import type { LectureReports, LineReport, QueueReport, ReportLine, ReportQueue, ResolveReport } from '@nyaai/shared';
 import { AppError } from '../../errors.ts';
 import { loadStudioSlides } from '../studio/index.ts';
-import { pageOf, pageSql, type Page } from '../../lib/page.ts';
+import { keyColumns, keysetOf, keysetSql, type KeysetPage, type SortKey } from '../../lib/page.ts';
 
 /** She reports a line. The server copies the line and its first source's words from her slide. Returns the report id. */
 export async function fileReport(c: pg.PoolClient, lectureId: string, body: ReportLine): Promise<string> {
@@ -68,8 +68,17 @@ export async function lectureReports(c: pg.PoolClient, lectureId: string): Promi
 }
 
 /** The editor's queue: open ones oldest first (each due within a day), or the answered ones newest first. */
-export async function reportQueue(c: pg.PoolClient, state: 'open' | 'resolved', page: Page): Promise<ReportQueue> {
-  const tail = pageSql(page, 2);
+export async function reportQueue(
+  c: pg.PoolClient,
+  state: 'open' | 'resolved',
+  page: KeysetPage,
+): Promise<ReportQueue> {
+  const dir = state === 'open' ? 'asc' : 'desc';
+  const order: SortKey[] = [
+    { expr: 'r.created_at', dir },
+    { expr: 'r.id', dir },
+  ];
+  const k = keysetSql(order, page, 2);
   const rows = (
     await c.query<{
       id: string;
@@ -89,18 +98,22 @@ export async function reportQueue(c: pg.PoolClient, state: 'open' | 'resolved', 
       `select r.id, r.line_copy, r.span_copy, r.source_label, s.title as source_title, k.header as source_header,
               case when s.type = 'judgment' then s.id end as judgment_id, r.note, r.status, r.outcome, r.resolution_note, r.created_at,
               (select q.due_at from review_queue q where q.ref_id = r.id and q.kind = 'wrong_fact' order by q.created_at desc limit 1) as due_at
+              ${keyColumns(order)}
          from reports r left join chunks k on k.id = r.chunk_id left join sources s on s.id = k.source_id
-        where ($1 = 'open' and r.status in ('open', 'in_progress')) or ($1 = 'resolved' and r.status in ('resolved', 'rejected'))
-        order by r.created_at ${state === 'open' ? 'asc' : 'desc'}, r.id${tail.sql}`,
-      [state, ...tail.params],
+        where (($1 = 'open' and r.status in ('open', 'in_progress')) or ($1 = 'resolved' and r.status in ('resolved', 'rejected')))
+          and ${k.where}${k.tail}`,
+      [state, ...k.params],
     )
   ).rows;
-  const { rows: shown, nextCursor } = pageOf(rows, page);
-  const open = (
-    await c.query<{ n: number }>("select count(*)::int n from reports where status in ('open', 'in_progress')")
-  ).rows[0]!.n;
+  const { rows: shown, nextCursor } = keysetOf(rows, page, order);
+  const counts = (
+    await c.query<ReportQueue['counts']>(
+      `select count(*) filter (where status in ('open', 'in_progress'))::int as open,
+              count(*) filter (where status in ('resolved', 'rejected'))::int as resolved from reports`,
+    )
+  ).rows[0]!;
   return {
-    open,
+    counts,
     nextCursor,
     reports: shown.map((x) => ({
       id: x.id,

@@ -234,5 +234,5 @@ See [BRD §12](specs/BRD.md). Copy items here as they become actionable.
 ## Pagination end to end (2026-11-29; keyset cursors, "Show more", 3 batches)
 
 - [x] Batch 1: foundation: keyset helper (`keysetFrom`, `keysetSql`, `keysetOf` in `apps/server/src/lib/page.ts`, tested on Postgres with ties, mixed directions and rows added between pages), `PageQuery`, migration 0022 (an index for every list order; `sources.missing_sections` stored when an Act is read, backfilled), web `usePagedList`, `ShowMore`, `mapPages`, `withQuery`, `useDebounced`
-- [ ] Batch 2: the library editor's lists (judgments, law texts, gaps, reports, mappings, topic cases, topic coverage; pickers become server searches; the home counts in SQL)
+- [x] Batch 2: the library editor's lists paged end to end: judgments and law texts (tabs, words and counts on the server), gaps, reports, old → new law rows, cases to confirm (a page of topics, each whole), topic coverage (rating in SQL, weakest first, one topic fetched fresh while open); the judgment and Act pickers search the server; the library home counts in SQL without loading any list; tests walk every page at small page sizes
 - [ ] Batch 3: the teacher's lists (notes, research runs, courses, Explore topics; slide versions and a lecture's reports capped); offset helpers removed

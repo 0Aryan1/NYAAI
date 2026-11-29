@@ -1,14 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { LawTextItem } from '@nyaai/shared';
-import {
-  checkQuestion,
-  filterLawTexts,
-  lawCounts,
-  lawOriginLabel,
-  lawStillToDo,
-  missingText,
-  sectionRuns,
-} from './law-texts';
+import { checkQuestion, lawOriginLabel, lawStillToDo, lawTodo, missingText, sectionRuns } from './law-texts';
 
 const item = (over: Partial<LawTextItem>): LawTextItem => ({
   id: crypto.randomUUID(),
@@ -47,17 +39,11 @@ describe('law texts for the library editor', () => {
     expect(lawStillToDo(item({ status: 'retired', missingSections: [3] }))).toEqual([]);
   });
 
-  it('filters into To check, Done and Removed, by name too, and counts each', () => {
-    const todo = item({ status: 'provisional', checked: false, title: 'The Sale of Goods Act, 1930' });
-    const missing = item({ missingSections: [7] });
-    const done = item({ title: 'The Indian Contract Act, 1872', actName: 'Indian Contract Act' });
-    const removed = item({ status: 'retired', checked: false });
-    const all = [todo, missing, done, removed];
-    expect(filterLawTexts(all, 'todo', '')).toEqual([todo, missing]);
-    expect(filterLawTexts(all, 'done', '')).toEqual([done]);
-    expect(filterLawTexts(all, 'removed', '')).toEqual([removed]);
-    expect(filterLawTexts(all, 'todo', 'sale of')).toEqual([todo]);
-    expect(lawCounts(all)).toEqual({ todo: 2, done: 1, removed: 1 });
+  it('a text with anything left is still to check', () => {
+    expect(lawTodo(item({ status: 'provisional', checked: false }))).toBe(true);
+    expect(lawTodo(item({ missingSections: [7] }))).toBe(true);
+    expect(lawTodo(item({}))).toBe(false);
+    expect(lawTodo(item({ status: 'retired', checked: false }))).toBe(false);
   });
 
   it('names where a text came from, and whether a lookup chose it', () => {

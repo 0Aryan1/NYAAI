@@ -1,6 +1,6 @@
 /**
  * Library editor review of judgments (HLD 5.2 a, b, f; LIB-1, LIB-2). The rules live in services/review.
- *   GET   /library/judgments                     every shared judgment, with what is left to check
+ *   GET   /library/judgments?tab=&q=             a page of shared judgments (keyset by title), with each tab's size
  *   GET   /library/judgments/:id                 one judgment, its copies, status findings and paragraphs
  *   PATCH /library/paragraphs/:id                correct a paragraph's role or opinion
  *   POST  /library/judgments/:id/roles-checked   the labels are right
@@ -10,7 +10,14 @@
  */
 import express from 'express';
 import { z } from 'zod';
-import { ReviewJudgment, ReviewJudgmentList, SameCaseAnswer, SetCaseStatus, SetParagraphLabel } from '@nyaai/shared';
+import {
+  ReviewJudgment,
+  ReviewJudgmentList,
+  ReviewJudgmentQuery,
+  SameCaseAnswer,
+  SetCaseStatus,
+  SetParagraphLabel,
+} from '@nyaai/shared';
 import { AppError } from '../errors.ts';
 import { requireRole } from '../middleware/auth.ts';
 import { setParagraphLabel } from '../services/review/paragraphs.ts';
@@ -22,7 +29,7 @@ import {
   markRolesChecked,
   setCaseStatus,
 } from '../services/review/index.ts';
-import { pageFrom } from '../lib/page.ts';
+import { keysetFrom } from '../lib/page.ts';
 
 const Id = z.uuid();
 
@@ -31,8 +38,9 @@ export function reviewRouter() {
   r.use(['/library/judgments', '/library/paragraphs'], requireRole('library_editor'));
 
   r.get('/library/judgments', async (req, res) => {
-    const page = pageFrom(req.query, { default: 200, max: 500 });
-    res.json(ReviewJudgmentList.parse(await req.db!((c) => listJudgments(c, page))));
+    const query = ReviewJudgmentQuery.parse(req.query);
+    const page = keysetFrom(req.query, { default: 50, max: 100 });
+    res.json(ReviewJudgmentList.parse(await req.db!((c) => listJudgments(c, query, page))));
   });
 
   r.get('/library/judgments/:id', async (req, res) => {

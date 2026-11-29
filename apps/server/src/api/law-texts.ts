@@ -1,7 +1,7 @@
 /**
  * Library editor review of law texts (Acts and the Constitution) and the removal of any wrong source (LIB-1).
  * The rules live in services/review/law-texts.ts and services/review/index.ts.
- *   GET  /library/law-texts                every shared Act and the Constitution, with missing section numbers
+ *   GET  /library/law-texts?tab=&q=        a page of Acts and the Constitution (keyset), with each tab's size
  *   GET  /library/law-texts/:id            one law text and its sections
  *   POST /library/law-texts/:id/approve    a text a lookup loaded becomes live
  *   POST /library/law-texts/:id/checked    an official live text has been sampled
@@ -25,6 +25,7 @@ import {
   JobStarted,
   LawText,
   LawTextList,
+  LawTextQuery,
   LibraryOverview,
   RetireSource,
 } from '@nyaai/shared';
@@ -33,6 +34,7 @@ import { deletePendingSource } from '../services/library-edit/index.ts';
 import { AppError } from '../errors.ts';
 import { requireRole } from '../middleware/auth.ts';
 import { enqueueOrUndo } from '../jobs/enqueue.ts';
+import { keysetFrom } from '../lib/page.ts';
 import { INGEST_JOB_OPTIONS, type IngestJobData } from '../jobs/queues.ts';
 import { restoreSource, retireSource } from '../services/review/index.ts';
 import { libraryOverview } from '../services/review/overview.ts';
@@ -116,7 +118,9 @@ export function lawTextsRouter(ingestQueue: Queue<IngestJobData> | undefined, in
   });
 
   r.get('/library/law-texts', async (req, res) => {
-    res.json(LawTextList.parse(await req.db!((c) => listLawTexts(c))));
+    const query = LawTextQuery.parse(req.query);
+    const page = keysetFrom(req.query, { default: 50, max: 100 });
+    res.json(LawTextList.parse(await req.db!((c) => listLawTexts(c, query, page))));
   });
 
   r.get('/library/law-texts/:id', async (req, res) => {

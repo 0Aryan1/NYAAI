@@ -1,6 +1,6 @@
 /**
- * The library editor's review (LIB-2), without the screen: which judgments still need her, how the list is filtered
- * and counted, the order of a judgment's citations, and the checks that move it to "Done".
+ * The library editor's review (LIB-2), without the screen: what one judgment still needs, the order of its citations,
+ * and the checks that move it to "Done". The list's tabs, search and counts are the server's.
  */
 import type { ParaRole, ReviewJudgment, ReviewJudgmentList } from '@nyaai/shared';
 
@@ -57,6 +57,7 @@ export function citationsOf(citation: string | null): string[] {
 type Item = ReviewJudgmentList['judgments'][number];
 export type Filter = 'todo' | 'done' | 'all' | 'removed';
 const removed = (x: Item) => x.status === 'retired';
+// Which tab a judgment is in is the server's (`JUDGMENT_TODO`); these say, for one row, what is still to do.
 /** Still needs the expert: labels, case status, approval of a live lookup, or whether it is a second copy. */
 export const todo = (x: Item) =>
   !removed(x) && (!x.rolesChecked || x.caseStatus === 'not_verified' || x.status === 'provisional' || x.maybeSame);
@@ -68,22 +69,6 @@ export const stillToDo = (x: Item) =>
     !x.rolesChecked && 'labels',
     x.status === 'provisional' && 'approval',
   ].filter((t): t is string => !!t);
-
-const inFilter = (x: Item, filter: Filter) =>
-  filter === 'removed' ? removed(x) : !removed(x) && (filter === 'all' || (filter === 'todo' ? todo(x) : !todo(x)));
-
-/** The list as she filtered it: still to do, done, all in the library, or removed; and by words in the title. */
-export function filterJudgments(all: Item[], filter: Filter, q: string): Item[] {
-  const words = q.trim().toLowerCase();
-  return all.filter((x) => inFilter(x, filter)).filter((x) => !words || x.title.toLowerCase().includes(words));
-}
-
-export const reviewCounts = (all: Item[]) => ({
-  todo: all.filter((x) => inFilter(x, 'todo')).length,
-  done: all.filter((x) => inFilter(x, 'done')).length,
-  all: all.filter((x) => inFilter(x, 'all')).length,
-  removed: all.filter(removed).length,
-});
 
 export interface ChecklistStep {
   done: boolean;

@@ -1,16 +1,24 @@
 /**
  * Library editor review of law texts: Acts and the Constitution (LIB-1 "new and live-lookup sources").
- *  - list: every shared Act and the Constitution, with the sections held and the section numbers missing between 1
- *    and the last (worked out from the sections held, so a reading fault such as Hindu Succession's lost ss. 7–14 shows
- *    at once, and stays current after a reload);
+ *  - list: shared Acts and the Constitution, a page at a time (keyset by kind and title), by tab and words, with the
+ *    sections held and the section numbers missing between 1 and the last (`sources.missing_sections`, kept when the
+ *    text is read, so a reading fault such as Hindu Succession's lost ss. 7–14 shows at once and can be filtered);
  *  - approve: a text a gap lookup loaded by itself is the right Act and edition: provisional → live;
  *  - checked: an official text that went live on loading has been sampled (its review item closes; nothing else);
  *  - removing and putting back are the generic `retireSource` / `restoreSource` (services/review/index.ts).
  * Runs as the editor (RLS).
  */
 import type pg from 'pg';
-import { libraryActName, missingSections, sameAct } from '@nyaai/legal';
-import type { AddFromIndiaCode, IndiaCodeCandidates, LawText, LawTextItem, LawTextList } from '@nyaai/shared';
+import { libraryActName, sameAct } from '@nyaai/legal';
+import type {
+  AddFromIndiaCode,
+  IndiaCodeCandidates,
+  LawText,
+  LawTextItem,
+  LawTextList,
+  LawTextTab,
+} from '@nyaai/shared';
+import { keyColumns, keysetOf, keysetSql, type KeysetPage, type SortKey } from '../../lib/page.ts';
 import type { IndiaCode } from '../india-code/index.ts';
 import { AppError } from '../../errors.ts';
 import { approveSource, REMOVED_NOTE, resolveQueueItem } from './index.ts';
@@ -27,22 +35,22 @@ interface Row {
   status: LawTextItem['status'];
   url: string | null;
   fetched_at: Date | null;
-  numbers: string[] | null;
+  sections: number;
+  missing_sections: number[];
   open_review: boolean;
   by_lookup: boolean;
   removed_reason: string | null;
 }
 
-const COLUMNS = `s.id, s.type, s.title, s.act_name, s.act_year, s.origin, s.status, s.url, s.fetched_at,
-  (select array_agg(coalesce(k.section, k.article)) from chunks k where k.source_id = s.id and k.parent_id is null
-     and coalesce(k.section, k.article) is not null) as numbers,
+const COLUMNS = `s.id, s.type, s.title, s.act_name, s.act_year, s.origin, s.status, s.url, s.fetched_at, s.missing_sections,
+  (select count(distinct coalesce(k.section, k.article))::int from chunks k where k.source_id = s.id and k.parent_id is null
+     and coalesce(k.section, k.article) is not null) as sections,
   exists (select 1 from review_queue q where q.ref_id = s.id and q.kind = 'provisional_source'
             and q.state in ('open', 'in_progress')) as open_review,
   exists (select 1 from library_gaps g where s.id = any(g.loaded_source_ids)) as by_lookup,
   ${REMOVED_NOTE} as removed_reason`;
 
 function toItem(r: Row): LawTextItem {
-  const numbers = [...new Set(r.numbers ?? [])];
   return {
     id: r.id,
     type: r.type,
@@ -51,8 +59,8 @@ function toItem(r: Row): LawTextItem {
     actYear: r.act_year,
     origin: r.origin,
     status: r.status,
-    sections: numbers.length,
-    missingSections: r.type === 'act' ? missingSections(numbers.map((n) => ({ number: n, parentKey: null }))) : [],
+    sections: r.sections,
+    missingSections: r.missing_sections,
     checked: r.status === 'live' && !r.open_review,
     loadedByLookup: r.by_lookup,
     fetchedAt: r.fetched_at?.toISOString() ?? null,
@@ -60,17 +68,56 @@ function toItem(r: Row): LawTextItem {
   };
 }
 
-/** Every shared law text, by title: Acts first by name, then the Constitution. Removed ones included (their tab). */
-export async function listLawTexts(c: pg.PoolClient): Promise<LawTextList> {
+/** Nothing left to do: live, and no open review item (approved, or sampled). A SQL expression on `s`. */
+const OPEN_REVIEW = `exists (select 1 from review_queue q where q.ref_id = s.id and q.kind = 'provisional_source'
+  and q.state in ('open', 'in_progress'))`;
+/** A law text still to check: not live yet, not sampled, or missing sections. One rule, for the list and the home. */
+export const LAW_TEXT_TODO = `(s.status <> 'live' or ${OPEN_REVIEW} or cardinality(s.missing_sections) > 0)`;
+
+const LAW_TABS: Record<LawTextTab, string> = {
+  todo: `s.status <> 'retired' and ${LAW_TEXT_TODO}`,
+  done: `s.status <> 'retired' and not ${LAW_TEXT_TODO}`,
+  all: `s.status <> 'retired'`,
+  removed: `s.status = 'retired'`,
+};
+const LAW_ORDER: SortKey[] = [
+  { expr: 's.type::text', dir: 'asc' },
+  { expr: 's.title', dir: 'asc' },
+  { expr: 's.id', dir: 'asc' },
+];
+
+/**
+ * Shared law texts, a page at a time: Acts by title, then the Constitution. A tab (still to check, done, all not
+ * removed, removed) and words in the title or short name; each tab's size for the same words comes with every page.
+ */
+export async function listLawTexts(
+  c: pg.PoolClient,
+  query: { tab: LawTextTab; q?: string | undefined },
+  page: KeysetPage,
+): Promise<LawTextList> {
+  const base = `from sources s
+        where s.type::text = any($1) and s.visibility = 'shared' and s.content_hash not like 'pending:%'
+          and ($2::text is null or s.title ilike '%' || $2 || '%' or s.act_name ilike '%' || $2 || '%')`;
+  const words = query.q || null;
+  const k = keysetSql(LAW_ORDER, page, 3);
   const rows = (
     await c.query<Row>(
-      `select ${COLUMNS} from sources s
-        where s.type::text = any($1) and s.visibility = 'shared' and s.content_hash not like 'pending:%'
-        order by s.type, s.title, s.id`,
-      [LAW_TYPES],
+      `select ${COLUMNS}${keyColumns(LAW_ORDER)} ${base} and ${LAW_TABS[query.tab]} and ${k.where}${k.tail}`,
+      [LAW_TYPES, words, ...k.params],
     )
   ).rows;
-  return { lawTexts: rows.map(toItem) };
+  const counts = (
+    await c.query<LawTextList['counts']>(
+      `select count(*) filter (where ${LAW_TABS.todo})::int as todo,
+              count(*) filter (where ${LAW_TABS.done})::int as done,
+              count(*) filter (where ${LAW_TABS.all})::int as "all",
+              count(*) filter (where ${LAW_TABS.removed})::int as removed
+         ${base}`,
+      [LAW_TYPES, words],
+    )
+  ).rows[0]!;
+  const { rows: shown, nextCursor } = keysetOf(rows, page, LAW_ORDER);
+  return { lawTexts: shown.map(toItem), nextCursor, counts };
 }
 
 /** One law text with its sections (or Articles) in order: what she reads to check it. */

@@ -8,15 +8,69 @@
 import type pg from 'pg';
 import type { AddKeySection, SaveConcept, TopicCoverage, TopicCoverageItem } from '@nyaai/shared';
 import { AppError } from '../../errors.ts';
+import { keyColumns, keysetOf, keysetSql, type KeysetPage, type SortKey } from '../../lib/page.ts';
 import { confirmLink, restoreLink } from './review.ts';
 
-/** Every topic of the shared library (and the editor's college), with its key sections and leading cases. */
-export async function topicCoverage(c: pg.PoolClient): Promise<TopicCoverage> {
+/**
+ * Every topic with its link counts and its rating rank (0 empty, 1 partial, 2 covered): the SQL twin of `topicRating`
+ * in @nyaai/shared (a test checks they agree). Removed sources never count. Used by the coverage list and the home.
+ */
+export const TOPICS_RATED = `
+  select lc.id, lc.name, lc.subject, lc.aliases,
+         case when t.sections = 0 and t.cases = 0 then 0 when t.sections > 0 and t.confirmed > 0 then 2 else 1 end as rank
+    from legal_concepts lc
+    cross join lateral (
+      select count(*) filter (where l.kind = 'key_section')::int as sections,
+             count(*) filter (where l.kind = 'leading_case')::int as cases,
+             count(*) filter (where l.kind = 'leading_case' and l.confirmed_at is not null)::int as confirmed
+        from concept_links l join sources s on s.id = l.source_id
+       where l.concept_id = lc.id and s.status <> 'retired') t
+   where lc.college_id = global_college() or lc.college_id = app_college()`;
+
+const COVERAGE_ORDER: SortKey[] = [
+  { expr: 'rank', dir: 'asc' },
+  { expr: 'subject', dir: 'asc' },
+  { expr: 'name', dir: 'asc' },
+  { expr: 'id', dir: 'asc' },
+];
+
+/**
+ * Topics weakest first (empty, partial, covered; then subject and name), a page at a time, each with its key sections
+ * and leading cases; for one subject and words in the name or other names. The ratings' totals and every subject's
+ * size come with every page.
+ */
+export async function topicCoverage(
+  c: pg.PoolClient,
+  query: { subject?: string | undefined; q?: string | undefined; id?: string | undefined },
+  page: KeysetPage,
+): Promise<TopicCoverage> {
+  const words = query.q || null;
+  const subject = query.subject || null;
+  const matches = `($1::text is null or name ilike '%' || $1 || '%'
+      or exists (select 1 from unnest(aliases) a where a ilike '%' || $1 || '%'))`;
+  const k = keysetSql(COVERAGE_ORDER, page, 4);
   const concepts = (
     await c.query<{ id: string; name: string; subject: string; aliases: string[] }>(
-      `select id, name, subject, aliases from legal_concepts
-        where college_id = global_college() or college_id = app_college()
-        order by subject, name`,
+      `select id, name, subject, aliases${keyColumns(COVERAGE_ORDER)} from (${TOPICS_RATED}) r
+        where ${matches} and ($2::text is null or subject = $2) and ($3::uuid is null or id = $3)
+          and ${k.where}${k.tail}`,
+      [words, subject, query.id ?? null, ...k.params],
+    )
+  ).rows;
+  const { rows: shown, nextCursor } = keysetOf(concepts, page, COVERAGE_ORDER);
+  const ids = shown.map((x) => x.id);
+  const totals = (
+    await c.query<{ empty: number; partial: number; covered: number }>(
+      `select count(*) filter (where rank = 0)::int as empty, count(*) filter (where rank = 1)::int as partial,
+              count(*) filter (where rank = 2)::int as covered
+         from (${TOPICS_RATED}) r where ${matches} and ($2::text is null or subject = $2)`,
+      [words, subject],
+    )
+  ).rows[0]!;
+  const subjects = (
+    await c.query<{ subject: string; topics: number }>(
+      `select subject, count(*)::int as topics from (${TOPICS_RATED}) r where ${matches} group by subject order by subject`,
+      [words],
     )
   ).rows;
   const sections = (
@@ -32,8 +86,9 @@ export async function topicCoverage(c: pg.PoolClient): Promise<TopicCoverage> {
               coalesce(k.section, k.article) as number, k.header
          from concept_links l join sources s on s.id = l.source_id
          left join chunks k on k.id = l.chunk_id
-        where l.kind = 'key_section' and s.status <> 'retired'
+        where l.kind = 'key_section' and s.status <> 'retired' and l.concept_id = any($1)
         order by coalesce(s.act_name, s.title), k.seq nulls first`,
+      [ids],
     )
   ).rows;
   const cases = (
@@ -47,12 +102,13 @@ export async function topicCoverage(c: pg.PoolClient): Promise<TopicCoverage> {
     }>(
       `select l.concept_id, s.id as source_id, s.title, s.court, s.decided_on, l.confirmed_at is not null as confirmed
          from concept_links l join sources s on s.id = l.source_id
-        where l.kind = 'leading_case' and s.status <> 'retired'
+        where l.kind = 'leading_case' and s.status <> 'retired' and l.concept_id = any($1)
         order by s.decided_on nulls last, s.title`,
+      [ids],
     )
   ).rows;
   const byId = new Map<string, TopicCoverageItem>(
-    concepts.map((x) => [
+    shown.map((x) => [
       x.id,
       { conceptId: x.id, name: x.name, subject: x.subject, aliases: x.aliases, keySections: [], leadingCases: [] },
     ]),
@@ -74,7 +130,7 @@ export async function topicCoverage(c: pg.PoolClient): Promise<TopicCoverage> {
       year: x.decided_on ? x.decided_on.getFullYear() : null,
       confirmed: x.confirmed,
     });
-  return { topics: [...byId.values()] };
+  return { topics: [...byId.values()], nextCursor, counts: totals, subjects };
 }
 
 const clean = (aliases: string[]) => [...new Set(aliases.map((a) => a.trim()).filter((a) => a.length >= 2))];

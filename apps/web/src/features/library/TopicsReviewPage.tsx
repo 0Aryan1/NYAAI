@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Check, ExternalLink, Tags, Undo2, X } from 'lucide-react';
 import { api, queryKeys } from '@/shared/api/client';
 import { Button } from '@/shared/ui/button';
@@ -11,6 +11,11 @@ import { EmptyState, ListSkeleton, LoadError } from '@/shared/ui/states';
 import { Tabs } from '@/shared/ui/tabs';
 import { errorText } from '@/shared/lib/errors';
 import { TopicCoverage } from './TopicCoverage';
+import { usePagedList } from '@/shared/hooks/usePagedList';
+import { ShowMore } from '@/shared/ui/show-more';
+import type { TopicCases } from '@nyaai/shared';
+
+const topicsOf = (p: TopicCases) => p.topics;
 
 type Show = 'unconfirmed' | 'all';
 
@@ -57,7 +62,12 @@ function CasesToConfirm() {
   const [done, setDone] = useState<Record<string, 'confirmed' | 'removed' | 'unconfirmed' | 'restored'>>({});
   // Every decision is asked twice (a click by mistake is easy on a long list): which row, and which decision.
   const [asking, setAsking] = useState<{ key: string; action: 'confirm' | 'remove' } | null>(null);
-  const q = useQuery({ queryKey: queryKeys.topicCases(show), queryFn: () => api.topicCases(show) });
+  // A page of topics at a time (each with all its cases); "Show more" adds the next.
+  const q = usePagedList({
+    queryKey: queryKeys.topicCases(show),
+    fetchPage: (cursor) => api.topicCases(show, cursor),
+    itemsOf: topicsOf,
+  });
   const act = useMutation({
     mutationFn: async ({
       conceptId,
@@ -87,7 +97,8 @@ function CasesToConfirm() {
       void qc.invalidateQueries({ queryKey: queryKeys.exploreAll });
     },
   });
-  const topics = q.data?.topics ?? [];
+  const topics = q.items;
+  const unconfirmed = q.first?.counts.unconfirmed;
 
   return (
     <div>
@@ -110,8 +121,8 @@ function CasesToConfirm() {
             value: 'unconfirmed',
             label: 'To confirm',
             count:
-              q.data && show === 'unconfirmed'
-                ? q.data.unconfirmed - Object.values(done).filter((d) => d !== 'unconfirmed').length
+              unconfirmed !== undefined && show === 'unconfirmed'
+                ? unconfirmed - Object.values(done).filter((d) => d !== 'unconfirmed').length
                 : undefined,
           },
           { value: 'all', label: 'All' },
@@ -243,6 +254,14 @@ function CasesToConfirm() {
             </ul>
           </section>
         ))}
+        <ShowMore
+          shown={topics.length}
+          hasMore={q.hasMore}
+          loading={q.loadingMore}
+          error={q.moreError}
+          onMore={q.showMore}
+          what="topics"
+        />
       </div>
     </div>
   );

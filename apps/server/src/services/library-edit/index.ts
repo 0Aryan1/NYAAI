@@ -15,7 +15,7 @@ import {
 } from '@nyaai/shared';
 import { AppError } from '../../errors.ts';
 import { reopenQueueItem, resolveQueueItem } from '../review/index.ts';
-import { pageOf, pageSql, type Page } from '../../lib/page.ts';
+import { keyColumns, keysetOf, keysetSql, type KeysetPage, type SortKey } from '../../lib/page.ts';
 
 interface GapRow {
   id: string;
@@ -105,18 +105,39 @@ export async function sourceStatus(c: pg.PoolClient, id: string): Promise<Source
 }
 
 /** Most teachers first, then most asked, then most recent. Row security limits rows to her college and GLOBAL. */
-export async function listGaps(c: pg.PoolClient, state: LibraryGapQuery['state'], page: Page): Promise<LibraryGapList> {
-  const tail = pageSql(page, 2);
-  const states = state === 'waiting' ? ['open', 'looking', 'loaded'] : state === 'all' ? null : [state];
+const GAP_ORDER: SortKey[] = [
+  { expr: 'teachers', dir: 'desc' },
+  { expr: 'asks', dir: 'desc' },
+  { expr: 'last_seen_at', dir: 'desc' },
+  { expr: 'id', dir: 'desc' },
+];
+const WAITING = ['open', 'looking', 'loaded'];
+
+/** A page of gaps (most teachers, then most asks, then most recent), with each tab's size. */
+export async function listGaps(
+  c: pg.PoolClient,
+  state: LibraryGapQuery['state'],
+  page: KeysetPage,
+): Promise<LibraryGapList> {
+  const states = state === 'waiting' ? WAITING : state === 'all' ? null : [state];
+  const k = keysetSql(GAP_ORDER, page, 2);
   const rows = (
     await c.query<GapRow>(
-      `select ${GAP_COLUMNS} from library_gaps where ($1::gap_state[] is null or state = any($1))
-        order by teachers desc, asks desc, last_seen_at desc, id${tail.sql}`,
-      [states, ...tail.params],
+      `select ${GAP_COLUMNS}${keyColumns(GAP_ORDER)} from library_gaps
+        where ($1::gap_state[] is null or state = any($1)) and ${k.where}${k.tail}`,
+      [states, ...k.params],
     )
   ).rows;
-  const { rows: shown, nextCursor } = pageOf(rows, page);
-  return { gaps: shown.map(toGap), nextCursor };
+  const counts = (
+    await c.query<LibraryGapList['counts']>(
+      `select count(*) filter (where state = any($1))::int as waiting,
+              count(*) filter (where state = 'answered')::int as answered, count(*)::int as "all"
+         from library_gaps`,
+      [WAITING],
+    )
+  ).rows[0]!;
+  const { rows: shown, nextCursor } = keysetOf(rows, page, GAP_ORDER);
+  return { gaps: shown.map(toGap), nextCursor, counts };
 }
 
 /** Close (loaded by hand / not something we hold) or reopen a gap, keeping the review queue in step. */

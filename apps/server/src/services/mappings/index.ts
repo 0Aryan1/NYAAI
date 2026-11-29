@@ -8,6 +8,7 @@
 import type pg from 'pg';
 import { LawMapping, MAPPING_PAIRS, type LawMappingList, type SaveLawMapping } from '@nyaai/shared';
 import { AppError } from '../../errors.ts';
+import { keyColumns, keysetOf, keysetSql, type KeysetPage, type SortKey } from '../../lib/page.ts';
 
 export { MAPPING_REASONS, reflagMappingLines, type MappingReflag } from './reflag.ts';
 
@@ -90,16 +91,33 @@ async function signedBefore(c: pg.PoolClient, id: string): Promise<LawMapping | 
 
 const pairOf = (label: SaveLawMapping['pair']) => MAPPING_PAIRS.find((p) => p.label === label)!;
 
-export async function listMappings(c: pg.PoolClient, show: 'unsigned' | 'all'): Promise<LawMappingList> {
+const MAPPING_ORDER: SortKey[] = [
+  { expr: 'm.created_at', dir: 'desc' },
+  { expr: 'm.id', dir: 'desc' },
+];
+
+/** A page of rows (newest first): those still to sign, or all; with each tab's size. */
+export async function listMappings(
+  c: pg.PoolClient,
+  show: 'unsigned' | 'all',
+  page: KeysetPage,
+): Promise<LawMappingList> {
+  const k = keysetSql(MAPPING_ORDER, page, 2);
   const rows = (
-    await c.query<Row>(
-      `${SELECT} where ($1 = 'all' or m.reviewed_at is null) group by m.id, u.name order by m.created_at desc`,
-      [show],
+    await c.query<Row & Record<string, unknown>>(
+      `${SELECT.replace(/\s+from law_mappings m /, `${keyColumns(MAPPING_ORDER)} from law_mappings m `)}
+        where ($1 = 'all' or m.reviewed_at is null) and ${k.where}
+        group by m.id, u.name${k.tail}`,
+      [show, ...k.params],
     )
   ).rows;
-  const unsigned = (await c.query<{ n: number }>('select count(*)::int n from law_mappings where reviewed_at is null'))
-    .rows[0]!.n;
-  return { mappings: rows.map(toView), unsigned };
+  const counts = (
+    await c.query<LawMappingList['counts']>(
+      'select count(*) filter (where reviewed_at is null)::int as unsigned, count(*)::int as "all" from law_mappings',
+    )
+  ).rows[0]!;
+  const { rows: shown, nextCursor } = keysetOf(rows, page, MAPPING_ORDER);
+  return { mappings: shown.map(toView), nextCursor, counts };
 }
 
 /** A new row, unsigned. The same pair with the same sections is refused. */

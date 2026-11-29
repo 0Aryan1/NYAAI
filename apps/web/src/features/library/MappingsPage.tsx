@@ -1,7 +1,13 @@
 import { useRef, useState, type FormEvent } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ArrowRight, ExternalLink, Pencil, Scale, Signature, Trash2, Undo2 } from 'lucide-react';
-import { MAPPING_PAIRS, type LawMapping, type MappingRelation, type SaveLawMapping } from '@nyaai/shared';
+import {
+  MAPPING_PAIRS,
+  type LawMapping,
+  type LawMappingList,
+  type MappingRelation,
+  type SaveLawMapping,
+} from '@nyaai/shared';
 import { api, ApiRequestError, queryKeys } from '@/shared/api/client';
 import { Button } from '@/shared/ui/button';
 import { ConfirmInline } from '@/shared/ui/confirm-inline';
@@ -12,6 +18,10 @@ import { Tabs } from '@/shared/ui/tabs';
 import { formatDate } from '@/shared/lib/format';
 import { sectionsFrom } from './mappings';
 import { errorText } from '@/shared/lib/errors';
+import { usePagedList } from '@/shared/hooks/usePagedList';
+import { ShowMore } from '@/shared/ui/show-more';
+
+const mappingsOf = (p: LawMappingList) => p.mappings;
 
 type Show = 'unsigned' | 'all';
 type Pair = SaveLawMapping['pair'];
@@ -64,7 +74,12 @@ export function MappingsPage() {
   const [asking, setAsking] = useState<{ id: string; action: 'sign' | 'unsign' | 'remove' } | null>(null);
   const [removed, setRemoved] = useState<Set<string>>(new Set());
   const top = useRef<HTMLFormElement>(null);
-  const q = useQuery({ queryKey: queryKeys.lawMappings(show), queryFn: () => api.lawMappings(show) });
+  const q = usePagedList({
+    queryKey: queryKeys.lawMappings(show),
+    fetchPage: (cursor) => api.lawMappings(show, cursor),
+    itemsOf: mappingsOf,
+  });
+  const counts = q.first?.counts;
   const refresh = () => void qc.invalidateQueries({ queryKey: queryKeys.lawMappingsAll });
 
   const save = useMutation({
@@ -114,7 +129,7 @@ export function MappingsPage() {
     e.preventDefault();
     save.mutate();
   };
-  const rows = (q.data?.mappings ?? []).filter((m) => !removed.has(m.id));
+  const rows = q.items.filter((m) => !removed.has(m.id));
   const noNew = form.relation === 'no_direct_equivalent';
   const saveError =
     save.error instanceof ApiRequestError
@@ -259,8 +274,8 @@ export function MappingsPage() {
         }}
         className="mt-8"
         options={[
-          { value: 'unsigned', label: 'To sign', count: q.data?.unsigned },
-          { value: 'all', label: 'All' },
+          { value: 'unsigned', label: 'To sign', count: counts?.unsigned },
+          { value: 'all', label: 'All', count: counts?.all },
         ]}
       />
       {act.error && <p className="mt-3 text-sm text-danger">{errorText(act.error, 'Not saved. Try again.')}</p>}
@@ -372,6 +387,15 @@ export function MappingsPage() {
             })}
           </ul>
         )}
+        <ShowMore
+          shown={q.items.length}
+          total={counts?.[show]}
+          hasMore={q.hasMore}
+          loading={q.loadingMore}
+          error={q.moreError}
+          onMore={q.showMore}
+          what="rows"
+        />
       </div>
     </div>
   );

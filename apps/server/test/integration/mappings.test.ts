@@ -159,7 +159,7 @@ describe.skipIf(!up)('law mapping rows (integration)', () => {
     // Unsigned rows are listed first ("To sign"); the same sections again are refused.
     let list = (await agent.get('/api/v1/library/mappings').expect(200)).body;
     expect(list.mappings.map((m: { id: string }) => m.id)).toContain(created.id);
-    expect(list.unsigned).toBeGreaterThanOrEqual(1);
+    expect(list.counts.unsigned).toBeGreaterThanOrEqual(1);
     expect(
       (await agent.post('/api/v1/library/mappings').set('x-csrf-token', csrf).send(row).expect(409)).body.error.code,
     ).toBe('ALREADY_IN_LIBRARY');

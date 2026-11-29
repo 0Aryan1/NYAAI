@@ -1,8 +1,8 @@
 import { useCallback, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient, type InfiniteData } from '@tanstack/react-query';
 import { PROVIDER, sourceLink, useGapLookup, WATCH_EVERY_MS } from './gap-lookup';
 import { CheckCircle2, ExternalLink, Loader2, RotateCw, SearchX, Undo2, Users } from 'lucide-react';
-import type { LibraryGap } from '@nyaai/shared';
+import type { LibraryGap, LibraryGapList } from '@nyaai/shared';
 import { api, queryKeys } from '@/shared/api/client';
 import { cn } from '@/shared/lib/utils';
 import { Button } from '@/shared/ui/button';
@@ -14,6 +14,11 @@ import { Tabs } from '@/shared/ui/tabs';
 import { formatDate, formatDateTime } from '@/shared/lib/format';
 import { Link } from 'react-router';
 import { errorText } from '@/shared/lib/errors';
+import { mapPages } from '@/shared/api/paging';
+import { usePagedList } from '@/shared/hooks/usePagedList';
+import { ShowMore } from '@/shared/ui/show-more';
+
+const gapsOf = (p: LibraryGapList) => p.gaps;
 
 type Show = 'waiting' | 'answered' | 'all';
 
@@ -41,8 +46,9 @@ function GapCard({ g, show, onWatching }: { g: LibraryGap; show: Show; onWatchin
         text: x.state === 'open' ? 'Reopened.' : 'Closed. The teachers who asked will find the answer in the library.',
         tone: 'success',
       });
-      qc.setQueryData<{ gaps: LibraryGap[] }>(queryKeys.gaps(show), (old) =>
-        old ? { gaps: old.gaps.map((y) => (y.id === x.id ? x : y)) } : old,
+      // The saved gap changes in place on whichever loaded page holds it; the list does not reload under her.
+      qc.setQueryData<InfiniteData<LibraryGapList, string | null>>(queryKeys.gaps(show), (old) =>
+        mapPages(old, (p) => ({ ...p, gaps: p.gaps.map((y) => (y.id === x.id ? x : y)) })),
       );
     },
   });
@@ -221,13 +227,15 @@ export function GapsPage() {
       setWatchingIds((s) => (on === s.has(id) ? s : on ? new Set(s).add(id) : new Set([...s].filter((x) => x !== id)))),
     [],
   );
-  const q = useQuery({
+  const q = usePagedList({
     queryKey: queryKeys.gaps(show),
-    queryFn: () => api.libraryGaps(show),
-    refetchInterval: (query) =>
-      watchingIds.size || query.state.data?.gaps.some((x) => x.state === 'looking') ? WATCH_EVERY_MS : false,
+    fetchPage: (cursor) => api.libraryGaps(show, cursor),
+    itemsOf: gapsOf,
+    refetchInterval: (pages) =>
+      watchingIds.size || pages?.some((p) => p.gaps.some((x) => x.state === 'looking')) ? WATCH_EVERY_MS : false,
   });
-  const list = q.data?.gaps ?? [];
+  const list = q.items;
+  const counts = q.first?.counts;
   return (
     <div className="mx-auto max-w-3xl">
       <PageHeader
@@ -241,9 +249,9 @@ export function GapsPage() {
         onChange={setShow}
         className="mt-4"
         options={[
-          { value: 'waiting', label: 'Waiting', count: show === 'waiting' && q.data ? list.length : undefined },
-          { value: 'answered', label: 'Answered' },
-          { value: 'all', label: 'All' },
+          { value: 'waiting', label: 'Waiting', count: counts?.waiting },
+          { value: 'answered', label: 'Answered', count: counts?.answered },
+          { value: 'all', label: 'All', count: counts?.all },
         ]}
       />
       <div className="mt-4">
@@ -259,6 +267,15 @@ export function GapsPage() {
             <GapCard key={g.id} g={g} show={show} onWatching={(on) => setWatching(g.id, on)} />
           ))}
         </ul>
+        <ShowMore
+          shown={list.length}
+          total={counts?.[show]}
+          hasMore={q.hasMore}
+          loading={q.loadingMore}
+          error={q.moreError}
+          onMore={q.showMore}
+          what="gaps"
+        />
       </div>
     </div>
   );

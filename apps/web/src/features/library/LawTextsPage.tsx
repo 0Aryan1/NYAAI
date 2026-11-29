@@ -4,7 +4,7 @@
  * sampled, reads it again from its stored original after a fix, finishes one that stopped loading, removes a wrong one,
  * and adds an Act from India Code or a link.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router';
 import { AlertTriangle, Check, ExternalLink, FilePlus, RefreshCw, Search, ShieldCheck, Undo2 } from 'lucide-react';
@@ -20,16 +20,13 @@ import { Tabs } from '@/shared/ui/tabs';
 import { AddLawText } from './AddLawText';
 import { FinishAgain } from './FinishAgain';
 import { RemoveSource } from './RemoveSource';
-import {
-  checkQuestion,
-  filterLawTexts,
-  lawCounts,
-  lawOriginLabel,
-  lawStillToDo,
-  lawTodo,
-  missingText,
-  type LawFilter,
-} from './law-texts';
+import { usePagedList } from '@/shared/hooks/usePagedList';
+import { useDebounced } from '@/shared/hooks/useDebounced';
+import { ShowMore } from '@/shared/ui/show-more';
+import type { LawTextList } from '@nyaai/shared';
+
+const lawTextsOf = (p: LawTextList) => p.lawTexts;
+import { checkQuestion, lawOriginLabel, lawStillToDo, lawTodo, missingText, type LawFilter } from './law-texts';
 
 /** How long "Load again" is followed before the page stops waiting (a reload takes seconds). */
 const RELOAD_WATCH_MS = 3 * 60_000;
@@ -83,7 +80,6 @@ function Sections({ text }: { text: LawText }) {
 
 export function LawTextsPage() {
   const qc = useQueryClient();
-  const list = useQuery({ queryKey: queryKeys.lawTexts, queryFn: api.lawTexts });
   // Opened from a gap card: that text, whatever its state.
   const [params] = useSearchParams();
   const [selected, setSelected] = useState<string | null>(params.get('source'));
@@ -92,23 +88,19 @@ export function LawTextsPage() {
   // "Load again" in progress: the time it was asked and the load time before it, to know when the new one landed.
   const [reloading, setReloading] = useState<{ since: number; before: string | null } | null>(null);
   const [adding, setAdding] = useState(false);
-  const all = useMemo(() => list.data?.lawTexts ?? [], [list.data]);
-  const shown = useMemo(() => filterLawTexts(all, filter, q), [all, filter, q]);
+  const words = useDebounced(q.trim());
+  // The server pages, filters and counts the list (tabs and words); the screen shows what has loaded.
+  const list = usePagedList({
+    queryKey: queryKeys.lawTexts(filter, words),
+    fetchPage: (cursor) => api.lawTexts({ tab: filter, q: words, cursor }),
+    itemsOf: lawTextsOf,
+  });
+  const shown = list.items;
   const current = selected ?? shown[0]?.id ?? null;
   // Hold on to the text on screen: approving it moves it to Done, and the screen must not jump to another one.
   useEffect(() => {
     if (!selected && current) setSelected(current);
   }, [selected, current]);
-  // A text opened from a link is shown in whichever tab holds it (once: after that, the tab is hers).
-  const [placed, setPlaced] = useState(false);
-  useEffect(() => {
-    const opened = params.get('source');
-    const x = opened ? all.find((t) => t.id === opened) : undefined;
-    if (x && !placed) {
-      setFilter(x.status === 'retired' ? 'removed' : lawTodo(x) ? 'todo' : 'done');
-      setPlaced(true);
-    }
-  }, [all, params, placed]);
   const detail = useQuery({
     queryKey: queryKeys.lawText(current ?? ''),
     queryFn: () => api.lawText(current!),
@@ -117,12 +109,19 @@ export function LawTextsPage() {
     refetchInterval: (query) => (reloading || query.state.data?.status === 'processing' ? 3000 : false),
   });
   const t = detail.data;
+  // A text opened from a link is shown in whichever tab holds it, from its own state (once: then the tab is hers).
+  const [placed, setPlaced] = useState(false);
+  useEffect(() => {
+    if (placed || !t || t.id !== params.get('source')) return;
+    setFilter(t.status === 'retired' ? 'removed' : lawTodo(t) ? 'todo' : 'done');
+    setPlaced(true);
+  }, [t, params, placed]);
   // When a text finishes loading, the list learns its sections and status.
   const [lastStatus, setLastStatus] = useState<string | null>(null);
   useEffect(() => {
     if (!t) return;
     if (lastStatus === 'processing' && t.status !== 'processing')
-      void qc.invalidateQueries({ queryKey: queryKeys.lawTexts });
+      void qc.invalidateQueries({ queryKey: queryKeys.lawTextsAll });
     setLastStatus(t.status);
   }, [t, lastStatus, qc]);
   useEffect(() => {
@@ -130,7 +129,7 @@ export function LawTextsPage() {
     const landed = t.status !== 'processing' && t.fetchedAt !== reloading.before;
     if (landed || Date.now() - reloading.since > RELOAD_WATCH_MS) {
       setReloading(null);
-      void qc.invalidateQueries({ queryKey: queryKeys.lawTexts });
+      void qc.invalidateQueries({ queryKey: queryKeys.lawTextsAll });
     }
   }, [reloading, t, qc]);
 
@@ -150,7 +149,7 @@ export function LawTextsPage() {
     setLastStatus(null);
     setSelected(id);
   };
-  const counts = lawCounts(all);
+  const counts = list.first?.counts;
   const question = t ? checkQuestion(t) : null;
 
   return (
@@ -184,9 +183,9 @@ export function LawTextsPage() {
           }}
           className="px-2"
           options={[
-            { value: 'todo', label: 'To check', count: counts.todo },
-            { value: 'done', label: 'Done', count: counts.done },
-            { value: 'removed', label: 'Removed', count: counts.removed },
+            { value: 'todo', label: 'To check', count: counts?.todo },
+            { value: 'done', label: 'Done', count: counts?.done },
+            { value: 'removed', label: 'Removed', count: counts?.removed },
           ]}
         />
         <ul className="relative min-h-0 flex-1 overflow-y-auto p-2">
@@ -237,6 +236,17 @@ export function LawTextsPage() {
               </button>
             </li>
           ))}
+          <li>
+            <ShowMore
+              shown={shown.length}
+              total={counts?.[filter]}
+              hasMore={list.hasMore}
+              loading={list.loadingMore}
+              error={list.moreError}
+              onMore={list.showMore}
+              what="law texts"
+            />
+          </li>
         </ul>
       </nav>
 
@@ -255,7 +265,9 @@ export function LawTextsPage() {
             <LoadError what="This law text" onRetry={() => void detail.refetch()} className="mx-auto max-w-3xl" />
           ) : (
             <p className="text-muted">
-              {all.length === 0 && list.isSuccess ? 'No law texts in the library yet.' : 'Choose a law text.'}
+              {counts?.all === 0 && counts.removed === 0 && !words
+                ? 'No law texts in the library yet.'
+                : 'Choose a law text.'}
             </p>
           )
         ) : (

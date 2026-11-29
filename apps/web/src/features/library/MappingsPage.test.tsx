@@ -22,7 +22,11 @@ const row: LawMapping = {
 };
 
 function setup() {
-  vi.spyOn(api, 'lawMappings').mockResolvedValue({ mappings: [row], unsigned: 1 });
+  vi.spyOn(api, 'lawMappings').mockResolvedValue({
+    mappings: [row],
+    nextCursor: null,
+    counts: { unsigned: 1, all: 1 },
+  });
   const add = vi.spyOn(api, 'addLawMapping').mockResolvedValue(row);
   const sign = vi
     .spyOn(api, 'signLawMapping')
@@ -64,7 +68,8 @@ describe('old and new criminal law rows', () => {
   it('taking back a signature asks once more, and says lectures will be told', async () => {
     vi.spyOn(api, 'lawMappings').mockResolvedValue({
       mappings: [{ ...row, signedBy: 'Prof. X', signedAt: '2026-11-27T11:00:00.000Z' }],
-      unsigned: 0,
+      nextCursor: null,
+      counts: { unsigned: 0, all: 1 },
     });
     const unsign = vi.spyOn(api, 'unsignLawMapping').mockResolvedValue(row);
     render(

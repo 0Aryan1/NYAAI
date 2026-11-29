@@ -1,11 +1,12 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { FileUp } from 'lucide-react';
-import type { ReviewJudgmentList, UploadJudgmentStatus } from '@nyaai/shared';
+import type { ReviewJudgmentItem, UploadJudgmentStatus } from '@nyaai/shared';
 import { api, queryKeys } from '@/shared/api/client';
 import { ErrorText } from '@/shared/ui/error-text';
 import { errorText } from '@/shared/lib/errors';
 import { Button } from '@/shared/ui/button';
+import { JudgmentPicker } from './JudgmentPicker';
 
 type Outcome = NonNullable<UploadJudgmentStatus['outcome']>;
 const pct = (n: number | null) => (n === null ? '' : `${Math.round(n * 100)}%`);
@@ -31,13 +32,7 @@ function outcomeText(o: Outcome, replacing: boolean): string {
  * Library editor: add a judgment PDF the automatic loaders could not find (or a better copy of one already held).
  * The file is read like the official report: paragraphs, opinions and labels; she then checks its labels as usual.
  */
-export function UploadJudgment({
-  judgments,
-  onDone,
-}: {
-  judgments: ReviewJudgmentList['judgments'];
-  onDone: (sourceId: string) => void;
-}) {
+export function UploadJudgment({ onDone }: { onDone: (sourceId: string) => void }) {
   const qc = useQueryClient();
   const [file, setFile] = useState<File | null>(null);
   const [caseName, setCaseName] = useState('');
@@ -45,7 +40,7 @@ export function UploadJudgment({
   const [decidedOn, setDecidedOn] = useState('');
   const [official, setOfficial] = useState(true);
   const [sourceUrl, setSourceUrl] = useState('');
-  const [replaces, setReplaces] = useState('');
+  const [replaces, setReplaces] = useState<ReviewJudgmentItem | null>(null);
   const [jobId, setJobId] = useState<string | null>(null);
 
   const upload = useMutation({
@@ -57,7 +52,7 @@ export function UploadJudgment({
           decidedOn: decidedOn || undefined,
           official: official ? 'true' : 'false',
           sourceUrl: sourceUrl || undefined,
-          replaces: replaces || undefined,
+          replaces: replaces?.id,
         },
         file!,
       ),
@@ -73,17 +68,14 @@ export function UploadJudgment({
   });
   const done = status.data?.state === 'done' || status.data?.state === 'failed';
   useEffect(() => {
-    if (done) void qc.invalidateQueries({ queryKey: queryKeys.reviewJudgments });
+    if (done) void qc.invalidateQueries({ queryKey: queryKeys.reviewJudgmentsAll });
   }, [done, qc]);
 
-  const pickReplaced = (id: string) => {
-    setReplaces(id);
-    const j = judgments.find((x) => x.id === id);
-    if (j) {
-      setCaseName(j.title);
-      if (j.court) setCourt(j.court);
-      setDecidedOn(j.decidedOn ?? '');
-    }
+  const pickReplaced = (j: ReviewJudgmentItem) => {
+    setReplaces(j);
+    setCaseName(j.title);
+    if (j.court) setCourt(j.court);
+    setDecidedOn(j.decidedOn ?? '');
   };
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -145,25 +137,29 @@ export function UploadJudgment({
               className="block w-full"
             />
           </label>
-          <label className="block">
+          <div className="block">
             <span className="mb-1 block font-medium">It replaces (optional)</span>
-            <select
-              value={replaces}
-              onChange={(e) => pickReplaced(e.target.value)}
-              className="w-full rounded-control border border-border bg-bg px-2 py-2"
-            >
-              <option value="">Nothing: this is a new case for the library</option>
-              {judgments.map((j) => (
-                <option key={j.id} value={j.id}>
-                  {j.title}
-                  {j.decidedOn ? ` (${j.decidedOn.slice(0, 4)})` : ''}
-                </option>
-              ))}
-            </select>
+            {replaces ? (
+              <p className="flex flex-wrap items-center gap-2">
+                <span>
+                  {replaces.title}
+                  {replaces.decidedOn ? ` (${replaces.decidedOn.slice(0, 4)})` : ''}
+                </span>
+                <Button type="button" size="sm" variant="ghost" onClick={() => setReplaces(null)}>
+                  It is a new case instead
+                </Button>
+              </p>
+            ) : (
+              <JudgmentPicker
+                label="Find the judgment it replaces, or leave empty for a new case"
+                action="It replaces this one"
+                onPick={pickReplaced}
+              />
+            )}
             <span className="mt-1 block text-xs text-muted">
               The text is replaced only if your copy is the same judgment; paragraphs that match keep their labels.
             </span>
-          </label>
+          </div>
           <label className="block">
             <span className="mb-1 block font-medium">Case name</span>
             <input

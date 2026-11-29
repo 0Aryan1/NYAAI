@@ -139,7 +139,7 @@ describe.skipIf(!up)('library editor review (integration)', () => {
       .expect(403);
 
     const ed = await signIn(`ed-${tag}@rv.test`, `10.67.${tag.charCodeAt(0)}.1`);
-    const list = (await ed.agent.get('/api/v1/library/judgments').expect(200)).body.judgments;
+    const list = (await ed.agent.get(`/api/v1/library/judgments?tab=all&q=${tag}`).expect(200)).body.judgments;
     expect(list.find((j: { id: string }) => j.id === source)).toMatchObject({
       rolesChecked: false,
       status: 'provisional',
@@ -261,7 +261,7 @@ describe.skipIf(!up)('library editor review (integration)', () => {
       ['good_law', null],
     ]);
     expect(
-      (await ed.agent.get('/api/v1/library/judgments').expect(200)).body.judgments.find(
+      (await ed.agent.get(`/api/v1/library/judgments?tab=all&q=${tag}`).expect(200)).body.judgments.find(
         (x: { id: string }) => x.id === source,
       ).caseStatus,
     ).toBe('overruled');

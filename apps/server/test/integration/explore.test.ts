@@ -18,7 +18,7 @@ import { createApp } from '../../src/app.ts';
 import { parseConfig } from '../../src/config.ts';
 import { createFakeGateway } from '../../src/services/llm-gateway/fake.ts';
 import type { Gateway, GatewayRequest } from '../../src/services/llm-gateway/index.ts';
-import { csrfFrom, fakeVector, fakeVoyage, sharedLibraryId } from '../helpers.ts';
+import { allPages, csrfFrom, fakeVector, fakeVoyage, sharedLibraryId } from '../helpers.ts';
 import { toVector, VoyageError, type Voyage } from '../../src/services/voyage/index.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -349,15 +349,23 @@ describe.skipIf(!up)('Explore (integration)', () => {
       .expect(204);
     const tok = csrfFrom(login);
 
-    const toConfirm = (await ed.get('/api/v1/library/topics').expect(200)).body;
-    const mine = toConfirm.topics.find((t: { conceptId: string }) => t.conceptId === concept);
-    expect(mine.cases.map((c: { title: string }) => c.title)).toEqual([`Egret ${w} v. State`]); // only the unconfirmed one
-    expect(toConfirm.unconfirmed).toBeGreaterThanOrEqual(1);
+    const toConfirm = await allPages<{ conceptId: string; cases: { title: string }[] }>(
+      ed,
+      '/api/v1/library/topics?limit=5',
+      'topics',
+    );
+    const mine = toConfirm.items.find((t) => t.conceptId === concept)!;
+    expect(mine.cases.map((c) => c.title)).toEqual([`Egret ${w} v. State`]); // only the unconfirmed one
+    expect((toConfirm.first.counts as { unconfirmed: number }).unconfirmed).toBeGreaterThanOrEqual(1);
 
     await ed.post(`/api/v1/library/topics/${concept}/cases/${caseB}/confirm`).set('x-csrf-token', tok).expect(204);
-    const all = (await ed.get('/api/v1/library/topics?show=all').expect(200)).body.topics.find(
-      (t: { conceptId: string }) => t.conceptId === concept,
-    );
+    const all = (
+      await allPages<{ conceptId: string; cases: { sourceId: string }[] }>(
+        ed,
+        '/api/v1/library/topics?show=all&limit=10',
+        'topics',
+      )
+    ).items.find((t) => t.conceptId === concept)!;
     expect(all.cases.find((c: { sourceId: string }) => c.sourceId === caseB)).toMatchObject({ confirmedBy: 'Expert' });
     const map = (await agent.get(`/api/v1/explore/topic/${concept}`).expect(200)).body;
     expect(map.leadingCases.every((c: { confirmed: boolean }) => c.confirmed)).toBe(true);

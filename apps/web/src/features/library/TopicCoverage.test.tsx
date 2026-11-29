@@ -9,7 +9,21 @@ import { TopicCoverage } from './TopicCoverage';
 const ACT = '44444444-4444-4444-8444-444444444444';
 const LIS = '11111111-1111-4111-8111-111111111111';
 const coverage: Coverage = {
+  nextCursor: null,
+  counts: { empty: 1, partial: 1, covered: 0 },
+  subjects: [
+    { subject: 'Property', topics: 1 },
+    { subject: 'Torts', topics: 1 },
+  ],
   topics: [
+    {
+      conceptId: '22222222-2222-4222-8222-222222222222',
+      name: 'Damages (tort)',
+      subject: 'Torts',
+      aliases: [],
+      keySections: [],
+      leadingCases: [],
+    },
     {
       conceptId: LIS,
       name: 'Lis pendens',
@@ -20,22 +34,22 @@ const coverage: Coverage = {
       ],
       leadingCases: [],
     },
-    {
-      conceptId: '22222222-2222-4222-8222-222222222222',
-      name: 'Damages (tort)',
-      subject: 'Torts',
-      aliases: [],
-      keySections: [],
-      leadingCases: [],
-    },
   ],
 };
 
 function setup() {
-  vi.spyOn(api, 'topicCoverage').mockResolvedValue(coverage);
-  vi.spyOn(api, 'lawTexts').mockResolvedValue({ lawTexts: [] });
+  // As the server: one topic when asked by id, the page otherwise.
+  vi.spyOn(api, 'topicCoverage').mockImplementation(async (p = {}) =>
+    p.id ? { ...coverage, topics: coverage.topics.filter((t) => t.conceptId === p.id) } : coverage,
+  );
+  vi.spyOn(api, 'lawTexts').mockResolvedValue({
+    lawTexts: [],
+    nextCursor: null,
+    counts: { todo: 0, done: 0, all: 0, removed: 0 },
+  });
   vi.spyOn(api, 'reviewJudgments').mockResolvedValue({
     nextCursor: null,
+    counts: { todo: 1, done: 0, all: 1, removed: 0 },
     judgments: [
       {
         id: '55555555-5555-4555-8555-555555555555',
@@ -73,7 +87,7 @@ afterEach(() => {
 });
 
 describe('topic coverage for the editor', () => {
-  it('lists every topic weakest first, with its rating and what it needs, and totals', async () => {
+  it('lists the topics in the order the server sends (weakest first), with rating, needs and totals', async () => {
     setup();
     const rows = await screen.findAllByRole('listitem');
     expect(rows[0]!.textContent).toMatch(/Damages \(tort\).*Needs a key section and a leading case.*Empty/);
@@ -87,7 +101,7 @@ describe('topic coverage for the editor', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Lis pendens/ }));
     expect(screen.getByText(/Also called: pending suit/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Add a leading case/ }));
-    fireEvent.change(screen.getByLabelText('Find a judgment in the library'), { target: { value: 'jayaram' } });
+    fireEvent.change(screen.getByLabelText(/Find a judgment in the library/), { target: { value: 'jayaram' } });
     const found = await screen.findByText(/Jayaram Mudaliar v. Ayyaswami/);
     fireEvent.click(within(found.closest('li')!).getByRole('button', { name: 'Add as a leading case' }));
     await waitFor(() => expect(addCase).toHaveBeenCalledWith(LIS, '55555555-5555-4555-8555-555555555555'));

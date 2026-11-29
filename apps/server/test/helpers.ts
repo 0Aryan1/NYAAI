@@ -43,3 +43,27 @@ export async function sharedLibraryId(owner: pg.Pool | pg.Client): Promise<strin
   const r = await owner.query<{ id: string }>('select id from colleges where is_global');
   return r.rows[0]!.id;
 }
+
+/**
+ * Every row of a paged list (`?cursor=&limit=`), following `nextCursor` page by page, and the first page as it came
+ * (for its counts). `key` names the rows in the answer (`judgments`, `lawTexts`, …).
+ */
+export async function allPages<T = Record<string, unknown>>(
+  agent: ReturnType<typeof request.agent>,
+  url: string,
+  key: string,
+): Promise<{ items: T[]; first: Record<string, unknown> }> {
+  const items: T[] = [];
+  let first: Record<string, unknown> | null = null;
+  let cursor: string | null = null;
+  for (let i = 0; i < 200; i++) {
+    const sep = url.includes('?') ? '&' : '?';
+    const body = (await agent.get(cursor ? `${url}${sep}cursor=${encodeURIComponent(cursor)}` : url).expect(200))
+      .body as Record<string, unknown>;
+    first ??= body;
+    items.push(...(body[key] as T[]));
+    cursor = body.nextCursor as string | null;
+    if (!cursor) break;
+  }
+  return { items, first: first! };
+}

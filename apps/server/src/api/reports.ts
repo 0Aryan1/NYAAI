@@ -10,7 +10,7 @@ import { z } from 'zod';
 import { Created, LectureReports, ReportLine, ReportQueue, ResolveReport, ResolveReportResponse } from '@nyaai/shared';
 import { requireRole } from '../middleware/auth.ts';
 import { fileReport, lectureReports, reportQueue, resolveReport } from '../services/reports/index.ts';
-import { pageFrom } from '../lib/page.ts';
+import { keysetFrom } from '../lib/page.ts';
 
 const Id = z.uuid();
 
@@ -31,7 +31,7 @@ export function reportsRouter() {
 
   r.get('/library/reports', requireRole('library_editor'), async (req, res) => {
     const state = z.enum(['open', 'resolved']).catch('open').parse(req.query.state);
-    const page = pageFrom(req.query, { default: 200, max: 500 });
+    const page = keysetFrom(req.query, { default: 50, max: 100 });
     res.json(ReportQueue.parse(await req.db!((c) => reportQueue(c, state, page))));
   });
 

@@ -134,7 +134,9 @@ describe.skipIf(!up)('library editor: topic coverage and editing (integration)',
     leadingCases: { sourceId: string; confirmed: boolean }[];
   };
   const coverageOf = async (agent: ReturnType<typeof request.agent>, id: string): Promise<Topic> =>
-    (await agent.get('/api/v1/library/topics/coverage').expect(200)).body.topics.find((t: Topic) => t.conceptId === id);
+    (
+      await agent.get(`/api/v1/library/topics/coverage?subject=${encodeURIComponent(subject)}`).expect(200)
+    ).body.topics.find((t: Topic) => t.conceptId === id);
 
   it('lets the editor add a topic, link a section and a case, rename it and unlink; teachers cannot', async () => {
     const t = await signIn(`t-${tag}@tc.test`, `10.91.${tag.charCodeAt(0)}.1`);

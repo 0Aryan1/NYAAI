@@ -109,9 +109,9 @@ describe.skipIf(!up)('library editor: law texts (integration)', () => {
     ] as const) {
       const name = `Zebra Crossing ${id === lookupAct ? 'Lookup' : 'Official'} Act ${tag}`;
       await owner.query(
-        `insert into sources (id, college_id, visibility, type, origin, title, act_name, act_year, url, storage_key, content_hash, status)
-         values ($1, $2, 'shared', 'act', 'india_code', $3, $3, 1999, 'https://www.indiacode.nic.in/x.pdf', $4, $5, $6)`,
-        [id, g, name, `sources/india_code/${id}.pdf`, `lt-${id}`, status],
+        `insert into sources (id, college_id, visibility, type, origin, title, act_name, act_year, url, storage_key, content_hash, status, missing_sections)
+         values ($1, $2, 'shared', 'act', 'india_code', $3, $3, 1999, 'https://www.indiacode.nic.in/x.pdf', $4, $5, $6, $7)`,
+        [id, g, name, `sources/india_code/${id}.pdf`, `lt-${id}`, status, id === lookupAct ? [3, 4] : []],
       );
       for (const [i, n] of sections.entries())
         await owner.query(
@@ -188,13 +188,19 @@ describe.skipIf(!up)('library editor: law texts (integration)', () => {
 
   type Item = { id: string; status: string; sections: number; missingSections: number[]; checked: boolean };
   const mine = (body: { lawTexts: Item[] }, id: string) => body.lawTexts.find((x) => x.id === id)!;
+  /** This test's law texts, removed ones too: its own words, on the "all" and "removed" tabs. */
+  const lawTexts = async (agent: ReturnType<typeof request.agent>) => {
+    const all = (await agent.get(`/api/v1/library/law-texts?tab=all&q=${tag}`).expect(200)).body;
+    const removed = (await agent.get(`/api/v1/library/law-texts?tab=removed&q=${tag}`).expect(200)).body;
+    return { lawTexts: [...all.lawTexts, ...removed.lawTexts], counts: all.counts };
+  };
 
   it('lists law texts with their missing sections and what is left to do; teachers cannot', async () => {
     const t = await signIn(`t-${tag}@lt.test`, `10.81.${tag.charCodeAt(0)}.1`);
     await t.agent.get('/api/v1/library/law-texts').expect(403);
 
     const ed = await signIn(`ed-${tag}@lt.test`, `10.82.${tag.charCodeAt(0)}.1`);
-    const list = (await ed.agent.get('/api/v1/library/law-texts').expect(200)).body;
+    const list = await lawTexts(ed.agent);
     expect(mine(list, lookupAct)).toMatchObject({
       status: 'provisional',
       sections: 3,
@@ -231,7 +237,7 @@ describe.skipIf(!up)('library editor: law texts (integration)', () => {
     await ed.agent.post(`/api/v1/library/law-texts/${officialAct}/approve`).set('x-csrf-token', ed.csrf).expect(404);
     await ed.agent.post(`/api/v1/library/law-texts/${lookupAct}/approve`).set('x-csrf-token', ed.csrf).expect(204);
     await ed.agent.post(`/api/v1/library/law-texts/${officialAct}/checked`).set('x-csrf-token', ed.csrf).expect(204);
-    const list = (await ed.agent.get('/api/v1/library/law-texts').expect(200)).body;
+    const list = await lawTexts(ed.agent);
     expect(mine(list, lookupAct)).toMatchObject({ status: 'live', checked: true });
     expect(mine(list, officialAct)).toMatchObject({ status: 'live', checked: true });
     const chunks = await owner.query("select count(*)::int n from chunks where source_id = $1 and status = 'live'", [
@@ -260,7 +266,7 @@ describe.skipIf(!up)('library editor: law texts (integration)', () => {
       .set('x-csrf-token', ed.csrf)
       .send({ reason: 'An older edition' })
       .expect(204);
-    let list = (await ed.agent.get('/api/v1/library/law-texts').expect(200)).body;
+    let list = await lawTexts(ed.agent);
     expect(mine(list, officialAct)).toMatchObject({ status: 'retired', note: 'An older edition' });
     const hidden = await owner.query(
       "select count(*)::int n from chunks where source_id = $1 and status <> 'retired'",
@@ -271,7 +277,7 @@ describe.skipIf(!up)('library editor: law texts (integration)', () => {
     await ed.agent.post(`/api/v1/library/law-texts/${officialAct}/reload`).set('x-csrf-token', ed.csrf).expect(400);
 
     await ed.agent.post(`/api/v1/library/sources/${officialAct}/restore`).set('x-csrf-token', ed.csrf).expect(204);
-    list = (await ed.agent.get('/api/v1/library/law-texts').expect(200)).body;
+    list = await lawTexts(ed.agent);
     expect(mine(list, officialAct)).toMatchObject({ status: 'provisional', checked: false, note: null });
     const back = await owner.query(
       "select count(*)::int n from chunks where source_id = $1 and status = 'provisional'",
@@ -336,7 +342,7 @@ describe.skipIf(!up)('library editor: law texts (integration)', () => {
       .set('x-csrf-token', ed.csrf)
       .send({ reason: 'Not the judgment teachers mean' })
       .expect(204);
-    const list = (await ed.agent.get('/api/v1/library/judgments?limit=500').expect(200)).body.judgments;
+    const list = (await ed.agent.get(`/api/v1/library/judgments?tab=removed&q=${tag}`).expect(200)).body.judgments;
     expect(list.find((x: { id: string }) => x.id === wrongJudgment)).toMatchObject({
       status: 'retired',
       note: 'Not the judgment teachers mean',
