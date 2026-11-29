@@ -113,7 +113,8 @@ const Schema = z
     VOYAGE_API_KEY: optional,
     VOYAGE_EMBED_MODEL: z.string().default('voyage-law-2'),
     VOYAGE_RERANK_MODEL: z.string().default('rerank-2.5'),
-    RERANK_MIN_SCORE: z.coerce.number().min(0).max(1).default(0.5),
+    /** Relevance pass mark for a search source. 0.6 from the 2026-11-29 retrieval run (docs/memory.md). */
+    RERANK_MIN_SCORE: z.coerce.number().min(0).max(1).default(0.6),
     /** Largest Voyage embedding request in tokens; set ~8000 while the account is on reduced (no-card) limits. */
     VOYAGE_MAX_BATCH_TOKENS: z.coerce.number().int().positive().default(60_000),
     INDIAN_KANOON_TOKEN: optional,

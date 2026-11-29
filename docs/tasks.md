@@ -210,4 +210,6 @@ See [BRD §12](specs/BRD.md). Copy items here as they become actionable.
 - [ ] CI: start S3 storage (SeaweedFS) so the account, notes and gaps integration tests run there too (they skip without it)
 - [x] Consent list names Perplexity (CONSENT_VERSION 2026-11-28): every teacher is asked to agree once more on her next visit (2026-11-28)
 - [ ] Web: "load more" on the paged lists (today the first page of 200 is shown; the judgments tab counts assume the whole list)
+- [x] Search pass mark `RERANK_MIN_SCORE` 0.5 → 0.6 from the retrieval sets plus 12 off-topic questions (75/75 kept; off-topic questions now become gaps) (2026-11-29)
+- [ ] Explore: a follow-up that shares no words with the topic is searched without the topic name in front (today an off-topic question finds the topic's sources and is never recorded as a gap)
 - [ ] When AI credits are back: time 3–4 real builds with the research stage and set BUILD_TIMEOUT_MIN from them (today 8; builds before the research stage took 1.7–2.8 min)
