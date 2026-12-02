@@ -1,6 +1,6 @@
 /**
- * Object storage: the one door to the S3 API (LLD §2, HLD D5). SeaweedFS locally, R2 in the pilot, S3 Mumbai
- * in production; only configuration changes. Buckets are private; signed links come with uploads (Day 4).
+ * Object storage: the one door to the S3 API (LLD §2, HLD D5). SeaweedFS locally, AWS S3 in
+ * the pilot and production; only configuration changes. Buckets are private; signed links come with uploads (Day 4).
  */
 import {
   DeleteObjectCommand,

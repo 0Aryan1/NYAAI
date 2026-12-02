@@ -1,6 +1,6 @@
 /**
  * Copies the shared library from this machine (the repo .env: database and file storage) to a hosted one (the pilot:
- * Neon and R2), so the pilot starts with the Acts, judgments, topics and checks already made here, without paying to
+ * Neon and S3), so the pilot starts with the Acts, judgments, topics and checks already made here, without paying to
  * label and embed them again. Never copies a teacher's data: no users, lectures, notes, research or library gaps.
  *
  *   pnpm library:copy --to-env /path/to/pilot.env [--dry]

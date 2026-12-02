@@ -8,7 +8,7 @@ Full detail: [HLD §2–9](specs/HLD.md), [LLD §2–8, §15, §17](specs/LLD.md
 Browser (React SPA) ──HTTPS / SSE──▶ API (Express 5) ──enqueue──▶ Redis (BullMQ) ──▶ Worker (same code)
                                        │                                                │
                                        └──────────── PostgreSQL + pgvector ◀────────────┘   (source of truth)
-                                                     Object storage (SeaweedFS locally / R2 / S3)
+                                                     Object storage (SeaweedFS locally / S3)
 Outside services: Claude (Sonnet, Haiku), Voyage (embeddings, rerank), Indian Kanoon, official law sites
 (India Code, e-SCR), Perplexity (gap lookups). Long work calls them from the worker; a live search or an
 Explore answer calls them from the API.
@@ -38,7 +38,7 @@ infra/              docker-compose (local); cloud set-up later
 | Env                    | Web              | API + worker                                             | Postgres                               | Redis                   | Files                      |
 | ---------------------- | ---------------- | -------------------------------------------------------- | -------------------------------------- | ----------------------- | -------------------------- |
 | Local                  | Vite dev :5173   | tsx watch :4000                                          | docker `pgvector/pgvector:pg17` :54329 | docker `redis:7` :63799 | docker SeaweedFS S3 :19000 |
-| Pilot                  | Cloudflare Pages | EC2 Mumbai (one process: `main.all.ts`, the built image) | Neon                                   | Redis Cloud (free)      | R2                         |
+| Pilot                  | Cloudflare Pages | EC2 Sydney (one process: `main.all.ts`, the built image) | Neon                                   | Redis Cloud (free)      | S3 ap-southeast-2          |
 | Production (weeks 2–4) | CloudFront       | ECS Fargate                                              | RDS                                    | ElastiCache             | S3 ap-south-1              |
 
 Pilot request path: browser → Pages → a Pages Function on `/api/*` (adds a shared secret; the site and API share one address, so cookies and CSRF work as locally) → Caddy on EC2 (HTTPS, refuses requests without the secret) → the server. The build and Studio pages also poll while a build runs, in case the live stream is cut. Runbook: `docs/deploy.md`.
