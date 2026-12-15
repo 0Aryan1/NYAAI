@@ -267,7 +267,19 @@ three). `APP_ROLE` and `API_PORT` are set by the compose file.
 - **Website:** push to `main`; Pages builds and publishes it.
 - **Server:** `ssh` in and `bash /opt/nyaai/app/infra/aws/deploy.sh` (pulls, builds, migrates, restarts; about a
   minute of build, a few seconds of restart).
-- **Add or remove a person:** edit the lists in `/opt/nyaai/.env` (and in your laptop copy), then
+- **A terminal on the server without the `.pem`:** EC2 → Instances → the instance → Connect → EC2 Instance Connect
+  (user `ec2-user`). It needs an inbound SSH rule from the prefix list
+  `com.amazonaws.ap-southeast-2.ec2-instance-connect` (the IPv4 one, not `.ipv6.`), since the "My IP" rule does not
+  cover AWS's addresses; without it Connect says "Failed to connect". The server's port 4000 is open only inside
+  Docker, so check health there through Caddy (`curl https://<API_HOST>/api/v1/health`), not `localhost:4000`.
+- **A custom domain for the website** (e.g. `nyaai.example.org`): Pages → Custom domains → add it. If the domain's
+  DNS is in another Cloudflare account or elsewhere, choose "My DNS provider" and add a `CNAME` from the name to the
+  `<project>.pages.dev` address there. Once Active, set `WEB_ORIGIN` to it (server and laptop copy) and restart
+  `server`, then in the Google client replace the origin and redirect URI with the new address (add the domain under
+  Branding → Authorized domains if Google asks). Use one address only: sign-in returns to `WEB_ORIGIN`.
+- **Add or remove a person:** while the Google app is in Testing, add them under Audience → Test users as well (or
+  Google shows "Access blocked" before NYAAI is reached). Edit the lists in `/opt/nyaai/.env` (and in your laptop
+  copy), then
   `cd /opt/nyaai/app && docker compose --env-file /opt/nyaai/.env -f infra/aws/docker-compose.yml up -d --force-recreate server`
   (a few seconds; no rebuild). Roles follow the lists at the next sign-in, or within five minutes for someone signed
   in.
@@ -286,6 +298,8 @@ three). `APP_ROLE` and `API_PORT` are set by the compose file.
 | Every API call is 404 from the website               | `PROXY_SECRET` differs between Pages and `/opt/nyaai/.env`                                                     |
 | The server exits at start                            | `logs server`: the settings it names (production requires Google, the provider keys and a sign-in list)        |
 | Google says `redirect_uri_mismatch`                  | The redirect URI in Google matches `WEB_ORIGIN` + `/api/v1/auth/google/callback` exactly                       |
+| After Google, the browser cannot find the site       | `WEB_ORIGIN` is not the address the website is on (it sets where Google returns); fix it and restart `server`  |
+| Google says "Access blocked" / app not verified      | The Google app is in Testing and the email is not under Audience → Test users                                  |
 | Builds never start                                   | Redis eviction policy is `noeviction`; `logs server` for Redis errors (connection limit: nothing else uses it) |
 | The build page doesn't move but the lecture is built | The live stream was cut; the page also checks every 4 s, so it catches up                                      |
 
