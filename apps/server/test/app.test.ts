@@ -3,7 +3,7 @@ import request from 'supertest';
 import pino from 'pino';
 import type pg from 'pg';
 import type { Redis } from 'ioredis';
-import { ApiError, HealthResponse } from '@nyaai/shared';
+import { ApiError, HealthResponse, LiveResponse } from '@nyaai/shared';
 import { createApp } from '../src/app.ts';
 import { parseConfig } from '../src/config.ts';
 
@@ -37,6 +37,30 @@ describe('API skeleton', () => {
   it('reports a down dependency with 503', async () => {
     const res = await request(app(true, false)).get('/api/v1/health').expect(503);
     expect(res.body).toMatchObject({ status: 'degraded', redis: 'down' });
+  });
+
+  it('answers the liveness check without touching the database or Redis', async () => {
+    let touched = 0;
+    const pool = {
+      query: async () => {
+        touched++;
+        return { rows: [] };
+      },
+    } as unknown as pg.Pool;
+    const redis = {
+      ping: async () => {
+        touched++;
+        return 'PONG';
+      },
+    } as unknown as Redis;
+    const live = createApp({ config, logger: pino({ level: 'silent' }), pool, redis });
+    const res = await request(live).get('/api/v1/health/live').expect(200);
+    expect(LiveResponse.parse(res.body).status).toBe('ok');
+    expect(touched).toBe(0);
+  });
+
+  it('answers the liveness check even when the database is down', async () => {
+    await request(app(false, false)).get('/api/v1/health/live').expect(200);
   });
 
   it('returns unknown routes in the standard error shape with the request id as traceId', async () => {

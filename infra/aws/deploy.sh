@@ -20,15 +20,33 @@ compose run --rm migrate
 compose up -d --remove-orphans server caddy
 docker image prune -f >/dev/null
 
+# 1. Docker's own check (/api/v1/health/live): the process answers. It never touches the database, so Neon can sleep.
+up=
 for _ in $(seq 1 30); do
   status="$(docker inspect -f '{{.State.Health.Status}}' "$(compose ps -q server)" 2>/dev/null || true)"
-  if [ "$status" = healthy ]; then
-    compose ps
-    echo "The server is up."
-    exit 0
-  fi
+  if [ "$status" = healthy ]; then up=1; break; fi
   sleep 2
 done
-compose logs --tail 50 server
-echo "The server did not report healthy within a minute; see the log above." >&2
+if [ -z "$up" ]; then
+  compose logs --tail 50 server
+  echo "The server did not report healthy within a minute; see the log above." >&2
+  exit 1
+fi
+
+# 2. The full check, once (/api/v1/health): the database and Redis answer. A few tries, because a sleeping Neon
+#    database takes a moment to wake.
+full() {
+  compose exec -T server node -e "fetch('http://localhost:4000/api/v1/health').then(async (r) => { console.log(await r.text()); process.exit(r.ok ? 0 : 1); }, () => process.exit(1))"
+}
+for _ in $(seq 1 5); do
+  if result="$(full)"; then
+    compose ps
+    echo "$result"
+    echo "The server is up, and it reaches the database and Redis."
+    exit 0
+  fi
+  sleep 3
+done
+echo "${result:-}"
+echo "The server runs, but it cannot reach the database or Redis (see above: \"down\"). Check Neon and Redis Cloud." >&2
 exit 1

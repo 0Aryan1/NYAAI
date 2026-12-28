@@ -90,7 +90,7 @@ export function createApp({ config, logger, pool, redis, queues, search, storage
         res.setHeader('x-request-id', id);
         return id;
       },
-      autoLogging: { ignore: (req) => req.url === '/api/v1/health' },
+      autoLogging: { ignore: (req) => req.url === '/api/v1/health' || req.url === '/api/v1/health/live' },
     }),
   );
   app.use(

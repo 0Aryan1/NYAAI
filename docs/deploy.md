@@ -13,13 +13,13 @@ browser ──► Cloudflare Pages (the website, apps/web/dist)
                                                                     └─► AWS S3, Sydney (stored PDFs, exports)
 ```
 
-| Part     | Service                             | Plan                                  | Why this one                                                            |
-| -------- | ----------------------------------- | ------------------------------------- | ----------------------------------------------------------------------- |
-| Website  | Cloudflare Pages                    | Free                                  | Static files plus the Function that makes the API look same-site        |
-| Server   | AWS EC2 `t4g.small`, ap-southeast-2 | Paid from the new-account credits     | Never sleeps (builds don't stall)                                       |
-| Database | Neon Postgres (pgvector)            | Free (0.5 GB; the library is ~170 MB) | Postgres with pgvector, no server to run                                |
-| Queues   | Redis Cloud                         | Free (30 MB, 30 connections)          | BullMQ needs Redis; the server uses 20 connections, ~10 commands/s idle |
-| Files    | AWS S3, ap-southeast-2              | Paid from the credits (cents a month) | Next to the server (no transfer charge); production's choice already    |
+| Part     | Service                             | Plan                                                              | Why this one                                                             |
+| -------- | ----------------------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| Website  | Cloudflare Pages                    | Free                                                              | Static files plus the Function that makes the API look same-site         |
+| Server   | AWS EC2 `t4g.small`, ap-southeast-2 | Paid from the new-account credits                                 | Never sleeps (builds don't stall)                                        |
+| Database | Neon Postgres (pgvector)            | Free (0.5 GB, ~100 compute-hours a month; the library is ~190 MB) | Postgres with pgvector, no server to run; it sleeps after 5 idle minutes |
+| Queues   | Redis Cloud                         | Free (30 MB, 30 connections)                                      | BullMQ needs Redis; the server uses 20 connections, ~10 commands/s idle  |
+| Files    | AWS S3, ap-southeast-2              | Paid from the credits (cents a month)                             | Next to the server (no transfer charge); production's choice already     |
 
 **Region.** The pilot runs in **Sydney (`ap-southeast-2`)**: an AWS account on the Free plan can use only its
 project's home region, and this one's is Sydney. Neon and Redis Cloud sit in Sydney too, so the server's many small
@@ -209,7 +209,7 @@ Pages serves `index.html` for any path that is not a file, so deep links work. T
 8. Deploy:
 
    ```sh
-   bash /opt/nyaai/app/infra/aws/deploy.sh
+   bash /opt/nyaai/app/infra/aws/deploy.sh   # ends with the full check: "it reaches the database and Redis"
    curl https://<API_HOST>/api/v1/health    # {"status":"ok","db":"ok","redis":"ok",…}
    ```
 
@@ -285,23 +285,29 @@ three). `APP_ROLE` and `API_PORT` are set by the compose file.
   in.
 - **New proxy secret:** set it in Pages (then Retry deployment) and in `/opt/nyaai/.env`, then the same command with
   `caddy` in place of `server`. Requests fail with 404 for the minute in between.
+- **Two health checks.** `/api/v1/health/live` says only that the server runs; Docker checks it every 30 s and an
+  uptime monitor should use it too. `/api/v1/health` also asks the database and Redis: use it by hand or once in a
+  while, never on a short timer. Neon puts the database to sleep after 5 idle minutes and the free plan has about 100
+  compute-hours a month; a check that asks the database every few minutes keeps it awake around the clock (about 6
+  compute-hours a day), and Neon pauses the project when the month's hours run out (it happened on 2026-12-20).
 - **Logs:** `cd /opt/nyaai/app && docker compose --env-file /opt/nyaai/.env -f infra/aws/docker-compose.yml logs -f server`.
 - **Library updates made on the laptop:** `pnpm library:copy --to-env ~/nyaai-pilot/copy.env` again (adds only new rows
   and files).
 
 ## Troubleshooting
 
-| Symptom                                              | Look at                                                                                                        |
-| ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| Health times out or certificate errors               | Security group has 80 and 443 open; `API_HOST` points at the Elastic IP; `docker compose … logs caddy`         |
-| The website says the API address is not set          | Pages variables `API_ORIGIN` and `PROXY_SECRET`, then redeploy the website                                     |
-| Every API call is 404 from the website               | `PROXY_SECRET` differs between Pages and `/opt/nyaai/.env`                                                     |
-| The server exits at start                            | `logs server`: the settings it names (production requires Google, the provider keys and a sign-in list)        |
-| Google says `redirect_uri_mismatch`                  | The redirect URI in Google matches `WEB_ORIGIN` + `/api/v1/auth/google/callback` exactly                       |
-| After Google, the browser cannot find the site       | `WEB_ORIGIN` is not the address the website is on (it sets where Google returns); fix it and restart `server`  |
-| Google says "Access blocked" / app not verified      | The Google app is in Testing and the email is not under Audience → Test users                                  |
-| Builds never start                                   | Redis eviction policy is `noeviction`; `logs server` for Redis errors (connection limit: nothing else uses it) |
-| The build page doesn't move but the lecture is built | The live stream was cut; the page also checks every 4 s, so it catches up                                      |
+| Symptom                                                               | Look at                                                                                                                                                                                                      |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Health times out or certificate errors                                | Security group has 80 and 443 open; `API_HOST` points at the Elastic IP; `docker compose … logs caddy`                                                                                                       |
+| The website says the API address is not set                           | Pages variables `API_ORIGIN` and `PROXY_SECRET`, then redeploy the website                                                                                                                                   |
+| Every API call is 404 from the website                                | `PROXY_SECRET` differs between Pages and `/opt/nyaai/.env`                                                                                                                                                   |
+| The server exits at start                                             | `logs server`: the settings it names (production requires Google, the provider keys and a sign-in list)                                                                                                      |
+| Google says `redirect_uri_mismatch`                                   | The redirect URI in Google matches `WEB_ORIGIN` + `/api/v1/auth/google/callback` exactly                                                                                                                     |
+| After Google, the browser cannot find the site                        | `WEB_ORIGIN` is not the address the website is on (it sets where Google returns); fix it and restart `server`                                                                                                |
+| Google says "Access blocked" / app not verified                       | The Google app is in Testing and the email is not under Audience → Test users                                                                                                                                |
+| Builds never start                                                    | Redis eviction policy is `noeviction`; `logs server` for Redis errors (connection limit: nothing else uses it)                                                                                               |
+| The build page doesn't move but the lecture is built                  | The live stream was cut; the page also checks every 4 s, so it catches up                                                                                                                                    |
+| Sign-in gives "Something went wrong" (500); health says `"db":"down"` | Neon console: a "paused after reaching its monthly free plan limit" banner means the compute-hours ran out. Upgrade (resumes at once) or wait for the 1st of the month; check nothing polls `/api/v1/health` |
 
 ## When the credits run out
 

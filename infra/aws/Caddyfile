@@ -3,7 +3,8 @@
 # <elastic-ip-with-dashes>.sslip.io, which needs no domain.
 #
 # Only the website's Cloudflare Pages Function may use the API: it sends X-NYAAI-Proxy with the shared secret, and
-# anything else gets 404 (the health check excepted, for uptime checks). Caddy keeps the X-Forwarded-For the function
+# anything else gets 404 (the two health checks excepted: an uptime monitor should use /api/v1/health/live, which
+# does not wake the database; /api/v1/health queries it). Caddy keeps the X-Forwarded-For the function
 # set (the visitor) and adds the function's own address; the server, with TRUST_PROXY=2, reads the visitor's.
 {
 	servers {
@@ -23,7 +24,8 @@
 		}
 	}
 
-	handle /api/v1/health {
+	@health path /api/v1/health /api/v1/health/live
+	handle @health {
 		reverse_proxy server:4000
 	}
 

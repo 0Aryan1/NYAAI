@@ -1,11 +1,16 @@
 /**
- * GET /health (public): is the API up, can it reach Postgres and Redis, and which pgvector it has. 200 when all is well,
- * 503 "degraded" when one is down; each probe gives up after 2 s, so a hung dependency never hangs the check.
+ * Two public checks:
+ * - GET /health/live: the process answers, nothing else. Docker's 30-second check and uptime monitors use this one.
+ *   It must never touch Postgres: Neon suspends the database after 5 idle minutes, and a check that queried it every
+ *   30 s kept it awake around the clock until the free plan's monthly compute ran out (2026-12, docs/memory.md).
+ * - GET /health: is the API up, can it reach Postgres and Redis, and which pgvector it has. 200 when all is well,
+ *   503 "degraded" when one is down; each probe gives up after 2 s, so a hung dependency never hangs the check.
+ *   Run on demand: once at the end of deploy.sh, or by hand.
  */
 import { Router } from 'express';
 import type pg from 'pg';
 import type { Redis } from 'ioredis';
-import type { HealthResponse } from '@nyaai/shared';
+import type { HealthResponse, LiveResponse } from '@nyaai/shared';
 
 const VERSION = process.env.npm_package_version ?? '0.0.0';
 
@@ -23,6 +28,10 @@ async function settle<T>(p: Promise<T>, ms = 2000): Promise<T | null> {
 
 export function healthRouter(deps: { pool: pg.Pool; redis: Redis }): Router {
   const router = Router();
+  router.get('/health/live', (_req, res) => {
+    const body: LiveResponse = { status: 'ok', version: VERSION };
+    res.json(body);
+  });
   router.get('/health', async (_req, res) => {
     const [db, redis] = await Promise.all([
       settle(

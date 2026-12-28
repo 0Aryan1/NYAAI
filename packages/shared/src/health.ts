@@ -10,3 +10,10 @@ export const HealthResponse = z.object({
   version: z.string(),
 });
 export type HealthResponse = z.infer<typeof HealthResponse>;
+
+/** GET /health/live: the process answers. It touches no dependency, so frequent checks let the database sleep. */
+export const LiveResponse = z.object({
+  status: z.literal('ok'),
+  version: z.string(),
+});
+export type LiveResponse = z.infer<typeof LiveResponse>;
