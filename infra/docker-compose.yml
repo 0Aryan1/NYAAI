@@ -50,7 +50,13 @@ services:
     image: chrislusf/seaweedfs:latest
     depends_on:
       s3: { condition: service_healthy }
-    entrypoint: ['/bin/sh', '-c', "echo 's3.bucket.create -name nyaai-dev' | weed shell -master=s3:9333"]
+    # Creates the bucket on the first run only: on later runs it already exists, and creating it again would fail.
+    entrypoint:
+      [
+        '/bin/sh',
+        '-c',
+        "echo 's3.bucket.list' | weed shell -master=s3:9333 | grep -q nyaai-dev || echo 's3.bucket.create -name nyaai-dev' | weed shell -master=s3:9333",
+      ]
     restart: 'no'
 
 volumes:

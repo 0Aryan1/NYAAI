@@ -13,7 +13,7 @@
     "test": "turbo run test",
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write .",
-    "db:up": "docker compose -f infra/docker-compose.yml up -d --wait",
+    "db:up": "docker compose -f infra/docker-compose.yml up -d --wait postgres redis s3 && docker compose -f infra/docker-compose.yml run --rm s3-init",
     "db:down": "docker compose -f infra/docker-compose.yml down",
     "db:migrate": "pnpm --filter @nyaai/db migrate",
     "db:roles": "pnpm --filter @nyaai/db roles",
