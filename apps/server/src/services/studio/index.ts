@@ -18,6 +18,7 @@ export interface CitationRow {
   flag_reason: string | null;
   risk: 'normal' | 'high';
   source_status: string | null;
+  use_scope: string | null;
   case_status: string | null;
 }
 
@@ -55,6 +56,7 @@ function lineFrom(node: LineNode, cits: CitationRow[]): SlideLine {
         citationId: c.id,
         label: c.source_label ?? c.tag!,
         provisional: c.source_status === 'provisional',
+        permissionPending: c.use_scope === 'testing_only',
         caseStatus: c.case_status,
       })),
     risk: cits.some((c) => c.risk === 'high') ? 'high' : 'normal',
@@ -82,7 +84,7 @@ export async function loadStudioSlides(c: pg.PoolClient, lectureId: string, slid
   const cits = (
     await c.query<CitationRow>(
       `select c.id, c.slide_id, c.line_key, c.tag, c.source_label, c.check_status, c.flag_kind, c.flag_reason, c.risk,
-              s.status::text as source_status, cs.status as case_status
+              s.status::text as source_status, s.use_scope::text as use_scope, cs.status as case_status
          from citations c left join sources s on s.id = c.source_id left join case_status_v cs on cs.source_id = c.source_id
         where c.lecture_id = $1 and ($2::uuid is null or c.slide_id = $2) and c.check_status <> 'removed' order by c.created_at`,
       [lectureId, slideId ?? null],

@@ -277,3 +277,10 @@ code never changes them afterwards. A Supreme Court judgment is addressed by its
 AIR. An Act is addressed by the year of its number and the number (`in/act/2016-4` for the Commercial Courts Act,
 2015). Repeated paragraph numbers get `~2`, `~3`. High Court judgments wait for a CNR. The eSCR metadata can be wrong,
 so the adapter checks it against the PDF.
+
+## As built (step 8, migration 0027)
+
+Terms live in one table, `library_terms`, with one row per origin or mirror. Works and copies take their licence,
+credit and scope from it by trigger, the mirror's row before the origin's. A change to a row reaches every work from
+that place, except a work with its own `permission_ref`. Teachers see the credit and a "permission pending" label;
+`blocked` works never reach search. Downloaded decks end with a visible Sources and credits slide.

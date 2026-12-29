@@ -42,8 +42,8 @@ export const colleges = pgTable("colleges", {
 }, (table) => [
 	uniqueIndex("colleges_one_global").using("btree", table.isGlobal.asc().nullsLast().op("bool_ops")).where(sql`is_global`),
 	unique("colleges_slug_key").on(table.slug),
-	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"], using: sql`true`, withCheck: sql`true`  }),
-	pgPolicy("colleges_read", { as: "permissive", for: "select", to: ["nyaai_app", "nyaai_library", "nyaai_worker"] }),
+	pgPolicy("colleges_read", { as: "permissive", for: "select", to: ["nyaai_app", "nyaai_library", "nyaai_worker"], using: sql`((id = app_college()) OR is_global)` }),
+	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"] }),
 ]);
 
 export const inviteAllowlist = pgTable("invite_allowlist", {
@@ -66,8 +66,8 @@ export const inviteAllowlist = pgTable("invite_allowlist", {
 			name: "invite_allowlist_invited_by_fkey"
 		}),
 	unique("invite_allowlist_college_id_email_key").on(table.collegeId, table.email),
-	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"], using: sql`true`, withCheck: sql`true`  }),
-	pgPolicy("invites_admin", { as: "permissive", for: "all", to: ["nyaai_app"] }),
+	pgPolicy("invites_admin", { as: "permissive", for: "all", to: ["nyaai_app"], using: sql`((college_id = app_college()) AND (app_role() = 'admin'::text))`, withCheck: sql`((college_id = app_college()) AND (app_role() = 'admin'::text))`  }),
+	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"] }),
 ]);
 
 export const consents = pgTable("consents", {
@@ -84,8 +84,8 @@ export const consents = pgTable("consents", {
 			foreignColumns: [users.id],
 			name: "consents_owner_id_fkey"
 		}),
-	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"], using: sql`true`, withCheck: sql`true`  }),
-	pgPolicy("own_rows", { as: "permissive", for: "all", to: ["nyaai_app", "nyaai_worker"] }),
+	pgPolicy("own_rows", { as: "permissive", for: "all", to: ["nyaai_app", "nyaai_worker"], using: sql`((college_id = app_college()) AND (owner_id = app_user()))`, withCheck: sql`((college_id = app_college()) AND (owner_id = app_user()))`  }),
+	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"] }),
 ]);
 
 export const templates = pgTable("templates", {
@@ -105,8 +105,8 @@ export const templates = pgTable("templates", {
 		}),
 	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"], using: sql`true`, withCheck: sql`true`  }),
 	pgPolicy("templates_own", { as: "permissive", for: "all", to: ["nyaai_app", "nyaai_worker"] }),
-	pgPolicy("templates_ready_read", { as: "permissive", for: "select", to: ["nyaai_app", "nyaai_worker"] }),
 	pgPolicy("templates_ready_admin", { as: "permissive", for: "all", to: ["nyaai_app"] }),
+	pgPolicy("templates_ready_read", { as: "permissive", for: "select", to: ["nyaai_app", "nyaai_worker"] }),
 	check("templates_kind_check", sql`kind = ANY (ARRAY['own'::text, 'derived'::text, 'ready'::text])`),
 ]);
 
@@ -128,8 +128,8 @@ export const courses = pgTable("courses", {
 			foreignColumns: [users.id],
 			name: "courses_owner_id_fkey"
 		}),
-	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"], using: sql`true`, withCheck: sql`true`  }),
-	pgPolicy("own_rows", { as: "permissive", for: "all", to: ["nyaai_app", "nyaai_worker"] }),
+	pgPolicy("own_rows", { as: "permissive", for: "all", to: ["nyaai_app", "nyaai_worker"], using: sql`((college_id = app_college()) AND (owner_id = app_user()))`, withCheck: sql`((college_id = app_college()) AND (owner_id = app_user()))`  }),
+	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"] }),
 ]);
 
 export const slides = pgTable("slides", {
@@ -151,8 +151,8 @@ export const slides = pgTable("slides", {
 			foreignColumns: [lectures.id],
 			name: "slides_lecture_id_fkey"
 		}).onDelete("cascade"),
-	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"], using: sql`true`, withCheck: sql`true`  }),
-	pgPolicy("own_rows", { as: "permissive", for: "all", to: ["nyaai_app", "nyaai_worker"] }),
+	pgPolicy("own_rows", { as: "permissive", for: "all", to: ["nyaai_app", "nyaai_worker"], using: sql`((college_id = app_college()) AND (owner_id = app_user()))`, withCheck: sql`((college_id = app_college()) AND (owner_id = app_user()))`  }),
+	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"] }),
 ]);
 
 export const slideVersions = pgTable("slide_versions", {
@@ -174,9 +174,87 @@ export const slideVersions = pgTable("slide_versions", {
 			name: "slide_versions_slide_id_fkey"
 		}).onDelete("cascade"),
 	unique("slide_versions_slide_id_version_key").on(table.slideId, table.version),
-	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"], using: sql`true`, withCheck: sql`true`  }),
-	pgPolicy("own_rows", { as: "permissive", for: "all", to: ["nyaai_app", "nyaai_worker"] }),
+	pgPolicy("own_rows", { as: "permissive", for: "all", to: ["nyaai_app", "nyaai_worker"], using: sql`((college_id = app_college()) AND (owner_id = app_user()))`, withCheck: sql`((college_id = app_college()) AND (owner_id = app_user()))`  }),
+	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"] }),
 	check("slide_versions_reason_check", sql`reason = ANY (ARRAY['build'::text, 'edit'::text, 'rewrite'::text, 'add_example'::text, 'coach'::text, 'restore'::text, 'remove_unverified'::text])`),
+]);
+
+export const sources = pgTable("sources", {
+	id: uuid().defaultRandom().primaryKey().notNull(),
+	collegeId: uuid("college_id").notNull(),
+	ownerId: uuid("owner_id"),
+	visibility: visibility().notNull(),
+	type: sourceType().notNull(),
+	origin: sourceOrigin().notNull(),
+	title: text().notNull(),
+	citation: text(),
+	court: text(),
+	courtLevel: text("court_level"),
+	benchSize: smallint("bench_size"),
+	decidedOn: date("decided_on"),
+	actName: text("act_name"),
+	actYear: smallint("act_year"),
+	jurisdiction: text().default('IN').notNull(),
+	language: text().default('en').notNull(),
+	url: text(),
+	storageKey: text("storage_key"),
+	contentHash: text("content_hash").notNull(),
+	status: libStatus().default('processing').notNull(),
+	rolesSampled: boolean("roles_sampled").default(false).notNull(),
+	holdingNote: text("holding_note"),
+	fetchedAt: timestamp("fetched_at", { withTimezone: true, mode: 'string' }),
+	expiresAt: timestamp("expires_at", { withTimezone: true, mode: 'string' }),
+	createdAt: timestamp("created_at", { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+	scanned: boolean().default(false).notNull(),
+	maybeSameAs: uuid("maybe_same_as"),
+	missingSections: integer("missing_sections").array().default([]).notNull(),
+	authority: sourceAuthority().notNull(),
+	workKey: text("work_key"),
+	datedOn: date("dated_on"),
+	dateKind: text("date_kind"),
+	decisionKind: text("decision_kind"),
+	reportable: boolean(),
+	subjects: text().array().default([""]).notNull(),
+	useScope: useScope("use_scope").notNull(),
+	textOrigin: textOrigin("text_origin").notNull(),
+	details: jsonb().default({}).notNull(),
+	loadRunId: uuid("load_run_id"),
+	via: text(),
+	licence: text(),
+	credit: text(),
+	permissionRef: text("permission_ref"),
+}, (table) => [
+	index("sources_authority").using("btree", table.authority.asc().nullsLast().op("enum_ops"), table.useScope.asc().nullsLast().op("enum_ops")),
+	index("sources_dated").using("btree", table.type.asc().nullsLast().op("date_ops"), table.datedOn.asc().nullsLast().op("date_ops")),
+	index("sources_page").using("btree", table.type.asc().nullsLast().op("uuid_ops"), table.visibility.asc().nullsLast().op("text_ops"), table.title.asc().nullsLast().op("enum_ops"), table.id.asc().nullsLast().op("enum_ops")),
+	index("sources_privacy").using("btree", table.collegeId.asc().nullsLast().op("enum_ops"), table.visibility.asc().nullsLast().op("enum_ops"), table.ownerId.asc().nullsLast().op("enum_ops"), table.status.asc().nullsLast().op("enum_ops")),
+	index("sources_subjects").using("gin", table.subjects.asc().nullsLast().op("array_ops")),
+	index("sources_title_trgm").using("gin", table.title.asc().nullsLast().op("gin_trgm_ops")),
+	uniqueIndex("sources_work_key").using("btree", table.workKey.asc().nullsLast().op("text_ops")).where(sql`(work_key IS NOT NULL)`),
+	foreignKey({
+			columns: [table.ownerId],
+			foreignColumns: [users.id],
+			name: "sources_owner_id_fkey"
+		}),
+	foreignKey({
+			columns: [table.maybeSameAs],
+			foreignColumns: [table.id],
+			name: "sources_maybe_same_as_fkey"
+		}).onDelete("set null"),
+	foreignKey({
+			columns: [table.loadRunId],
+			foreignColumns: [ingestRuns.id],
+			name: "sources_load_run_id_fkey"
+		}).onDelete("set null"),
+	unique("sources_origin_content_hash_key").on(table.origin, table.contentHash),
+	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"], using: sql`true`, withCheck: sql`true`  }),
+	pgPolicy("sources_editor_write", { as: "permissive", for: "all", to: ["nyaai_app"] }),
+	pgPolicy("sources_own_write", { as: "permissive", for: "all", to: ["nyaai_worker"] }),
+	pgPolicy("sources_read", { as: "permissive", for: "select", to: ["nyaai_app", "nyaai_worker"] }),
+	pgPolicy("sources_shared_write", { as: "permissive", for: "all", to: ["nyaai_library"] }),
+	check("sources_court_level_check", sql`court_level = ANY (ARRAY['supreme_court'::text, 'high_court'::text, 'tribunal'::text, 'district'::text, 'foreign'::text])`),
+	check("sources_date_kind_check", sql`date_kind = ANY (ARRAY['decided'::text, 'assented'::text, 'in_force'::text, 'published'::text, 'sitting'::text, 'notified'::text, 'as_on'::text])`),
+	check("sources_decision_kind_check", sql`decision_kind = ANY (ARRAY['judgment'::text, 'order'::text, 'reference_answered'::text, 'procedural'::text])`),
 ]);
 
 export const researchQuestions = pgTable("research_questions", {
@@ -193,8 +271,8 @@ export const researchQuestions = pgTable("research_questions", {
 			foreignColumns: [researchRuns.id],
 			name: "research_questions_run_id_fkey"
 		}).onDelete("cascade"),
-	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"], using: sql`true`, withCheck: sql`true`  }),
-	pgPolicy("own_rows", { as: "permissive", for: "all", to: ["nyaai_app", "nyaai_worker"] }),
+	pgPolicy("own_rows", { as: "permissive", for: "all", to: ["nyaai_app", "nyaai_worker"], using: sql`((college_id = app_college()) AND (owner_id = app_user()))`, withCheck: sql`((college_id = app_college()) AND (owner_id = app_user()))`  }),
+	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"] }),
 ]);
 
 export const evidenceItems = pgTable("evidence_items", {
@@ -222,8 +300,8 @@ export const evidenceItems = pgTable("evidence_items", {
 			foreignColumns: [researchQuestions.id],
 			name: "evidence_items_question_id_fkey"
 		}).onDelete("cascade"),
-	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"], using: sql`true`, withCheck: sql`true`  }),
-	pgPolicy("own_rows", { as: "permissive", for: "all", to: ["nyaai_app", "nyaai_worker"] }),
+	pgPolicy("own_rows", { as: "permissive", for: "all", to: ["nyaai_app", "nyaai_worker"], using: sql`((college_id = app_college()) AND (owner_id = app_user()))`, withCheck: sql`((college_id = app_college()) AND (owner_id = app_user()))`  }),
+	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"] }),
 	check("evidence_items_relation_check", sql`relation = ANY (ARRAY['supports'::text, 'limits'::text, 'conflicts'::text])`),
 ]);
 
@@ -237,8 +315,8 @@ export const readingListItems = pgTable("reading_list_items", {
 	note: text(),
 	position: integer().notNull(),
 }, (table) => [
-	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"], using: sql`true`, withCheck: sql`true`  }),
-	pgPolicy("own_rows", { as: "permissive", for: "all", to: ["nyaai_app", "nyaai_worker"] }),
+	pgPolicy("own_rows", { as: "permissive", for: "all", to: ["nyaai_app", "nyaai_worker"], using: sql`((college_id = app_college()) AND (owner_id = app_user()))`, withCheck: sql`((college_id = app_college()) AND (owner_id = app_user()))`  }),
+	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"] }),
 ]);
 
 export const citations = pgTable("citations", {
@@ -279,8 +357,8 @@ export const citations = pgTable("citations", {
 			foreignColumns: [lectures.id],
 			name: "citations_lecture_id_fkey"
 		}).onDelete("cascade"),
-	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"], using: sql`true`, withCheck: sql`true`  }),
-	pgPolicy("own_rows", { as: "permissive", for: "all", to: ["nyaai_app", "nyaai_worker"] }),
+	pgPolicy("own_rows", { as: "permissive", for: "all", to: ["nyaai_app", "nyaai_worker"], using: sql`((college_id = app_college()) AND (owner_id = app_user()))`, withCheck: sql`((college_id = app_college()) AND (owner_id = app_user()))`  }),
+	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"] }),
 	check("citations_claim_type_check", sql`claim_type = ANY (ARRAY['rule'::text, 'holding'::text, 'date'::text, 'punishment'::text, 'time_limit'::text, 'mapping'::text, 'quote'::text, 'fact'::text, 'example'::text, 'news_report'::text])`),
 ]);
 
@@ -302,10 +380,10 @@ export const legalConcepts = pgTable("legal_concepts", {
 			foreignColumns: [table.id],
 			name: "legal_concepts_parent_id_fkey"
 		}),
-	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"], using: sql`true`, withCheck: sql`true`  }),
-	pgPolicy("concepts_read", { as: "permissive", for: "select", to: ["nyaai_app", "nyaai_worker"] }),
-	pgPolicy("concepts_editor", { as: "permissive", for: "all", to: ["nyaai_app"] }),
+	pgPolicy("concepts_editor", { as: "permissive", for: "all", to: ["nyaai_app"], using: sql`((app_role() = 'library_editor'::text) AND ((college_id = app_college()) OR (college_id = global_college())))`, withCheck: sql`((app_role() = 'library_editor'::text) AND ((college_id = app_college()) OR (college_id = global_college())))`  }),
 	pgPolicy("concepts_library", { as: "permissive", for: "all", to: ["nyaai_library"] }),
+	pgPolicy("concepts_read", { as: "permissive", for: "select", to: ["nyaai_app", "nyaai_worker"] }),
+	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"] }),
 ]);
 
 export const conceptLinks = pgTable("concept_links", {
@@ -327,10 +405,10 @@ export const conceptLinks = pgTable("concept_links", {
 			foreignColumns: [sources.id],
 			name: "concept_links_source_id_fkey"
 		}),
-	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"], using: sql`true`, withCheck: sql`true`  }),
-	pgPolicy("lib_editor", { as: "permissive", for: "all", to: ["nyaai_app"] }),
+	pgPolicy("lib_editor", { as: "permissive", for: "all", to: ["nyaai_app"], using: sql`(app_role() = 'library_editor'::text)`, withCheck: sql`(app_role() = 'library_editor'::text)`  }),
 	pgPolicy("lib_library", { as: "permissive", for: "all", to: ["nyaai_library"] }),
 	pgPolicy("lib_read", { as: "permissive", for: "select", to: ["nyaai_app", "nyaai_worker"] }),
+	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"] }),
 	check("concept_links_kind_check", sql`kind = ANY (ARRAY['key_section'::text, 'leading_case'::text, 'related'::text])`),
 ]);
 
@@ -350,8 +428,8 @@ export const lectureInputs = pgTable("lecture_inputs", {
 			foreignColumns: [lectures.id],
 			name: "lecture_inputs_lecture_id_fkey"
 		}).onDelete("cascade"),
-	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"], using: sql`true`, withCheck: sql`true`  }),
-	pgPolicy("own_rows", { as: "permissive", for: "all", to: ["nyaai_app", "nyaai_worker"] }),
+	pgPolicy("own_rows", { as: "permissive", for: "all", to: ["nyaai_app", "nyaai_worker"], using: sql`((college_id = app_college()) AND (owner_id = app_user()))`, withCheck: sql`((college_id = app_college()) AND (owner_id = app_user()))`  }),
+	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"] }),
 	check("lecture_inputs_anything_special_check", sql`char_length(anything_special) <= 500`),
 ]);
 
@@ -382,8 +460,8 @@ export const coverageItems = pgTable("coverage_items", {
 			foreignColumns: [citations.id],
 			name: "coverage_items_covered_by_fkey"
 		}),
-	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"], using: sql`true`, withCheck: sql`true`  }),
-	pgPolicy("own_rows", { as: "permissive", for: "all", to: ["nyaai_app", "nyaai_worker"] }),
+	pgPolicy("own_rows", { as: "permissive", for: "all", to: ["nyaai_app", "nyaai_worker"], using: sql`((college_id = app_college()) AND (owner_id = app_user()))`, withCheck: sql`((college_id = app_college()) AND (owner_id = app_user()))`  }),
+	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"] }),
 	check("coverage_items_state_check", sql`state = ANY (ARRAY['covered'::text, 'missing'::text, 'left_out_by_teacher'::text])`),
 	check("coverage_items_item_kind_check", sql`item_kind = ANY (ARRAY['proviso'::text, 'exception'::text, 'explanation'::text, 'illustration'::text, 'clause'::text, 'leading_case'::text, 'left_out'::text])`),
 	check("coverage_items_ref_needed", sql`(item_kind = 'left_out'::text) OR (item_ref IS NOT NULL)`),
@@ -411,8 +489,8 @@ export const courseUnits = pgTable("course_units", {
 			name: "course_units_course_id_fkey"
 		}).onDelete("cascade"),
 	unique("course_units_course_id_position_key").on(table.courseId, table.position),
-	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"], using: sql`true`, withCheck: sql`true`  }),
-	pgPolicy("own_rows", { as: "permissive", for: "all", to: ["nyaai_app", "nyaai_worker"] }),
+	pgPolicy("own_rows", { as: "permissive", for: "all", to: ["nyaai_app", "nyaai_worker"], using: sql`((college_id = app_college()) AND (owner_id = app_user()))`, withCheck: sql`((college_id = app_college()) AND (owner_id = app_user()))`  }),
+	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"] }),
 	check("course_units_status_check", sql`status = ANY (ARRAY['planned'::text, 'taught'::text, 'skipped'::text])`),
 ]);
 
@@ -434,8 +512,8 @@ export const researchRuns = pgTable("research_runs", {
 	errorCode: text("error_code"),
 }, (table) => [
 	index("research_runs_page").using("btree", table.ownerId.asc().nullsLast().op("uuid_ops"), table.createdAt.desc().nullsFirst().op("timestamptz_ops"), table.id.desc().nullsFirst().op("uuid_ops")),
-	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"], using: sql`true`, withCheck: sql`true`  }),
-	pgPolicy("own_rows", { as: "permissive", for: "all", to: ["nyaai_app", "nyaai_worker"] }),
+	pgPolicy("own_rows", { as: "permissive", for: "all", to: ["nyaai_app", "nyaai_worker"], using: sql`((college_id = app_college()) AND (owner_id = app_user()))`, withCheck: sql`((college_id = app_college()) AND (owner_id = app_user()))`  }),
+	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"] }),
 	check("research_runs_mode_check", sql`mode = ANY (ARRAY['quick'::text, 'thorough'::text])`),
 	check("research_runs_status_check", sql`status = ANY (ARRAY['planning'::text, 'awaiting_edit'::text, 'gathering'::text, 'writing'::text, 'checking'::text, 'ready'::text, 'failed'::text])`),
 ]);
@@ -485,82 +563,8 @@ export const lectures = pgTable("lectures", {
 			foreignColumns: [courseUnits.id],
 			name: "lectures_unit_id_fkey"
 		}),
-	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"], using: sql`true`, withCheck: sql`true`  }),
-	pgPolicy("own_rows", { as: "permissive", for: "all", to: ["nyaai_app", "nyaai_worker"] }),
-]);
-
-export const sources = pgTable("sources", {
-	id: uuid().defaultRandom().primaryKey().notNull(),
-	collegeId: uuid("college_id").notNull(),
-	ownerId: uuid("owner_id"),
-	visibility: visibility().notNull(),
-	type: sourceType().notNull(),
-	origin: sourceOrigin().notNull(),
-	title: text().notNull(),
-	citation: text(),
-	court: text(),
-	courtLevel: text("court_level"),
-	benchSize: smallint("bench_size"),
-	decidedOn: date("decided_on"),
-	actName: text("act_name"),
-	actYear: smallint("act_year"),
-	jurisdiction: text().default('IN').notNull(),
-	language: text().default('en').notNull(),
-	url: text(),
-	storageKey: text("storage_key"),
-	contentHash: text("content_hash").notNull(),
-	status: libStatus().default('processing').notNull(),
-	rolesSampled: boolean("roles_sampled").default(false).notNull(),
-	holdingNote: text("holding_note"),
-	fetchedAt: timestamp("fetched_at", { withTimezone: true, mode: 'string' }),
-	expiresAt: timestamp("expires_at", { withTimezone: true, mode: 'string' }),
-	createdAt: timestamp("created_at", { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
-	scanned: boolean().default(false).notNull(),
-	maybeSameAs: uuid("maybe_same_as"),
-	missingSections: integer("missing_sections").array().default([]).notNull(),
-	authority: sourceAuthority().notNull(),
-	workKey: text("work_key"),
-	datedOn: date("dated_on"),
-	dateKind: text("date_kind"),
-	decisionKind: text("decision_kind"),
-	reportable: boolean(),
-	subjects: text().array().default([""]).notNull(),
-	useScope: useScope("use_scope").notNull(),
-	textOrigin: textOrigin("text_origin").notNull(),
-	details: jsonb().default({}).notNull(),
-	loadRunId: uuid("load_run_id"),
-}, (table) => [
-	index("sources_authority").using("btree", table.authority.asc().nullsLast().op("enum_ops"), table.useScope.asc().nullsLast().op("enum_ops")),
-	index("sources_dated").using("btree", table.type.asc().nullsLast().op("date_ops"), table.datedOn.asc().nullsLast().op("date_ops")),
-	index("sources_page").using("btree", table.type.asc().nullsLast().op("uuid_ops"), table.visibility.asc().nullsLast().op("text_ops"), table.title.asc().nullsLast().op("enum_ops"), table.id.asc().nullsLast().op("enum_ops")),
-	index("sources_privacy").using("btree", table.collegeId.asc().nullsLast().op("enum_ops"), table.visibility.asc().nullsLast().op("enum_ops"), table.ownerId.asc().nullsLast().op("enum_ops"), table.status.asc().nullsLast().op("enum_ops")),
-	index("sources_subjects").using("gin", table.subjects.asc().nullsLast().op("array_ops")),
-	index("sources_title_trgm").using("gin", table.title.asc().nullsLast().op("gin_trgm_ops")),
-	uniqueIndex("sources_work_key").using("btree", table.workKey.asc().nullsLast().op("text_ops")).where(sql`(work_key IS NOT NULL)`),
-	foreignKey({
-			columns: [table.ownerId],
-			foreignColumns: [users.id],
-			name: "sources_owner_id_fkey"
-		}),
-	foreignKey({
-			columns: [table.maybeSameAs],
-			foreignColumns: [table.id],
-			name: "sources_maybe_same_as_fkey"
-		}).onDelete("set null"),
-	foreignKey({
-			columns: [table.loadRunId],
-			foreignColumns: [ingestRuns.id],
-			name: "sources_load_run_id_fkey"
-		}).onDelete("set null"),
-	unique("sources_origin_content_hash_key").on(table.origin, table.contentHash),
-	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"], using: sql`true`, withCheck: sql`true`  }),
-	pgPolicy("sources_read", { as: "permissive", for: "select", to: ["nyaai_app", "nyaai_worker"] }),
-	pgPolicy("sources_own_write", { as: "permissive", for: "all", to: ["nyaai_worker"] }),
-	pgPolicy("sources_shared_write", { as: "permissive", for: "all", to: ["nyaai_library"] }),
-	pgPolicy("sources_editor_write", { as: "permissive", for: "all", to: ["nyaai_app"] }),
-	check("sources_court_level_check", sql`court_level = ANY (ARRAY['supreme_court'::text, 'high_court'::text, 'tribunal'::text, 'district'::text, 'foreign'::text])`),
-	check("sources_date_kind_check", sql`date_kind = ANY (ARRAY['decided'::text, 'assented'::text, 'in_force'::text, 'published'::text, 'sitting'::text, 'notified'::text, 'as_on'::text])`),
-	check("sources_decision_kind_check", sql`decision_kind = ANY (ARRAY['judgment'::text, 'order'::text, 'reference_answered'::text, 'procedural'::text])`),
+	pgPolicy("own_rows", { as: "permissive", for: "all", to: ["nyaai_app", "nyaai_worker"], using: sql`((college_id = app_college()) AND (owner_id = app_user()))`, withCheck: sql`((college_id = app_college()) AND (owner_id = app_user()))`  }),
+	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"] }),
 ]);
 
 export const lawMappings = pgTable("law_mappings", {
@@ -576,10 +580,10 @@ export const lawMappings = pgTable("law_mappings", {
 }, (table) => [
 	index("law_mappings_page").using("btree", table.createdAt.desc().nullsFirst().op("timestamptz_ops"), table.id.desc().nullsFirst().op("uuid_ops")),
 	index("law_mappings_unsigned").using("btree", table.createdAt.desc().nullsFirst().op("timestamptz_ops"), table.id.desc().nullsFirst().op("timestamptz_ops")).where(sql`(reviewed_at IS NULL)`),
-	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"], using: sql`true`, withCheck: sql`true`  }),
-	pgPolicy("lib_read", { as: "permissive", for: "select", to: ["nyaai_app", "nyaai_worker"] }),
-	pgPolicy("lib_editor", { as: "permissive", for: "all", to: ["nyaai_app"] }),
+	pgPolicy("lib_editor", { as: "permissive", for: "all", to: ["nyaai_app"], using: sql`(app_role() = 'library_editor'::text)`, withCheck: sql`(app_role() = 'library_editor'::text)`  }),
 	pgPolicy("lib_library", { as: "permissive", for: "all", to: ["nyaai_library"] }),
+	pgPolicy("lib_read", { as: "permissive", for: "select", to: ["nyaai_app", "nyaai_worker"] }),
+	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"] }),
 ]);
 
 export const examples = pgTable("examples", {
@@ -591,8 +595,8 @@ export const examples = pgTable("examples", {
 	usedCount: integer("used_count").default(0).notNull(),
 	createdAt: timestamp("created_at", { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
 }, (table) => [
-	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"], using: sql`true`, withCheck: sql`true`  }),
-	pgPolicy("own_rows", { as: "permissive", for: "all", to: ["nyaai_app", "nyaai_worker"] }),
+	pgPolicy("own_rows", { as: "permissive", for: "all", to: ["nyaai_app", "nyaai_worker"], using: sql`((college_id = app_college()) AND (owner_id = app_user()))`, withCheck: sql`((college_id = app_college()) AND (owner_id = app_user()))`  }),
+	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"] }),
 ]);
 
 export const shareRequests = pgTable("share_requests", {
@@ -607,8 +611,8 @@ export const shareRequests = pgTable("share_requests", {
 	createdAt: timestamp("created_at", { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
 	decidedAt: timestamp("decided_at", { withTimezone: true, mode: 'string' }),
 }, (table) => [
-	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"], using: sql`true`, withCheck: sql`true`  }),
-	pgPolicy("own_rows", { as: "permissive", for: "all", to: ["nyaai_app", "nyaai_worker"] }),
+	pgPolicy("own_rows", { as: "permissive", for: "all", to: ["nyaai_app", "nyaai_worker"], using: sql`((college_id = app_college()) AND (owner_id = app_user()))`, withCheck: sql`((college_id = app_college()) AND (owner_id = app_user()))`  }),
+	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"] }),
 ]);
 
 export const editEvents = pgTable("edit_events", {
@@ -623,8 +627,8 @@ export const editEvents = pgTable("edit_events", {
 	tryout: boolean().default(false).notNull(),
 	createdAt: timestamp("created_at", { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
 }, (table) => [
-	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"], using: sql`true`, withCheck: sql`true`  }),
-	pgPolicy("own_rows", { as: "permissive", for: "all", to: ["nyaai_app", "nyaai_worker"] }),
+	pgPolicy("own_rows", { as: "permissive", for: "all", to: ["nyaai_app", "nyaai_worker"], using: sql`((college_id = app_college()) AND (owner_id = app_user()))`, withCheck: sql`((college_id = app_college()) AND (owner_id = app_user()))`  }),
+	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"] }),
 ]);
 
 export const styleChanges = pgTable("style_changes", {
@@ -638,8 +642,8 @@ export const styleChanges = pgTable("style_changes", {
 	undoneAt: timestamp("undone_at", { withTimezone: true, mode: 'string' }),
 	createdAt: timestamp("created_at", { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
 }, (table) => [
-	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"], using: sql`true`, withCheck: sql`true`  }),
-	pgPolicy("own_rows", { as: "permissive", for: "all", to: ["nyaai_app", "nyaai_worker"] }),
+	pgPolicy("own_rows", { as: "permissive", for: "all", to: ["nyaai_app", "nyaai_worker"], using: sql`((college_id = app_college()) AND (owner_id = app_user()))`, withCheck: sql`((college_id = app_college()) AND (owner_id = app_user()))`  }),
+	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"] }),
 ]);
 
 export const coachSuggestions = pgTable("coach_suggestions", {
@@ -654,8 +658,8 @@ export const coachSuggestions = pgTable("coach_suggestions", {
 	createdAt: timestamp("created_at", { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
 	decidedAt: timestamp("decided_at", { withTimezone: true, mode: 'string' }),
 }, (table) => [
-	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"], using: sql`true`, withCheck: sql`true`  }),
-	pgPolicy("own_rows", { as: "permissive", for: "all", to: ["nyaai_app", "nyaai_worker"] }),
+	pgPolicy("own_rows", { as: "permissive", for: "all", to: ["nyaai_app", "nyaai_worker"], using: sql`((college_id = app_college()) AND (owner_id = app_user()))`, withCheck: sql`((college_id = app_college()) AND (owner_id = app_user()))`  }),
+	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"] }),
 	check("coach_suggestions_status_check", sql`status = ANY (ARRAY['shown'::text, 'accepted'::text, 'rejected'::text])`),
 ]);
 
@@ -668,8 +672,8 @@ export const feedback = pgTable("feedback", {
 	comment: text(),
 	createdAt: timestamp("created_at", { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
 }, (table) => [
-	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"], using: sql`true`, withCheck: sql`true`  }),
-	pgPolicy("own_rows", { as: "permissive", for: "all", to: ["nyaai_app", "nyaai_worker"] }),
+	pgPolicy("own_rows", { as: "permissive", for: "all", to: ["nyaai_app", "nyaai_worker"], using: sql`((college_id = app_college()) AND (owner_id = app_user()))`, withCheck: sql`((college_id = app_college()) AND (owner_id = app_user()))`  }),
+	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"] }),
 	check("feedback_sounds_like_me_check", sql`(sounds_like_me >= 1) AND (sounds_like_me <= 5)`),
 ]);
 
@@ -688,11 +692,11 @@ export const reviewQueue = pgTable("review_queue", {
 }, (table) => [
 	index("review_open").using("btree", table.collegeId.asc().nullsLast().op("int2_ops"), table.state.asc().nullsLast().op("enum_ops"), table.kind.asc().nullsLast().op("uuid_ops"), table.priority.asc().nullsLast().op("uuid_ops")),
 	index("review_queue_ref").using("btree", table.refId.asc().nullsLast().op("uuid_ops"), table.kind.asc().nullsLast().op("uuid_ops"), table.state.asc().nullsLast().op("uuid_ops")),
-	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"], using: sql`true`, withCheck: sql`true`  }),
-	pgPolicy("queue_worker", { as: "permissive", for: "all", to: ["nyaai_worker"] }),
+	pgPolicy("editor_queue", { as: "permissive", for: "all", to: ["nyaai_app"], using: sql`(((college_id = app_college()) OR (college_id = global_college())) AND (app_role() = 'library_editor'::text))`, withCheck: sql`(((college_id = app_college()) OR (college_id = global_college())) AND (app_role() = 'library_editor'::text))`  }),
+	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"] }),
 	pgPolicy("queue_library_insert", { as: "permissive", for: "insert", to: ["nyaai_library"] }),
 	pgPolicy("queue_library_read", { as: "permissive", for: "select", to: ["nyaai_library"] }),
-	pgPolicy("editor_queue", { as: "permissive", for: "all", to: ["nyaai_app"] }),
+	pgPolicy("queue_worker", { as: "permissive", for: "all", to: ["nyaai_worker"] }),
 ]);
 
 export const evalItems = pgTable("eval_items", {
@@ -704,8 +708,8 @@ export const evalItems = pgTable("eval_items", {
 	fromReport: uuid("from_report"),
 	active: boolean().default(true).notNull(),
 }, (table) => [
-	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"], using: sql`true`, withCheck: sql`true`  }),
-	pgPolicy("eval_items_library", { as: "permissive", for: "all", to: ["nyaai_library"] }),
+	pgPolicy("eval_items_library", { as: "permissive", for: "all", to: ["nyaai_library"], using: sql`true`, withCheck: sql`true`  }),
+	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"] }),
 	check("eval_items_set_name_check", sql`set_name = ANY (ARRAY['gold'::text, 'redteam'::text, 'planted'::text, 'research'::text, 'retrieval'::text])`),
 ]);
 
@@ -719,8 +723,8 @@ export const evalRuns = pgTable("eval_runs", {
 	passed: boolean().notNull(),
 	createdAt: timestamp("created_at", { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
 }, (table) => [
-	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"], using: sql`true`, withCheck: sql`true`  }),
-	pgPolicy("eval_runs_library", { as: "permissive", for: "all", to: ["nyaai_library"] }),
+	pgPolicy("eval_runs_library", { as: "permissive", for: "all", to: ["nyaai_library"], using: sql`true`, withCheck: sql`true`  }),
+	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"] }),
 ]);
 
 export const jobsLog = pgTable("jobs_log", {
@@ -737,9 +741,9 @@ export const jobsLog = pgTable("jobs_log", {
 	startedAt: timestamp("started_at", { withTimezone: true, mode: 'string' }),
 	finishedAt: timestamp("finished_at", { withTimezone: true, mode: 'string' }),
 }, (table) => [
-	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"], using: sql`true`, withCheck: sql`true`  }),
-	pgPolicy("jobs_read", { as: "permissive", for: "select", to: ["nyaai_app"] }),
+	pgPolicy("jobs_read", { as: "permissive", for: "select", to: ["nyaai_app"], using: sql`((owner_id = app_user()) OR ((college_id = app_college()) AND (app_role() = 'admin'::text)))` }),
 	pgPolicy("jobs_write", { as: "permissive", for: "all", to: ["nyaai_library", "nyaai_worker"] }),
+	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"] }),
 ]);
 
 export const caseTreatments = pgTable("case_treatments", {
@@ -767,10 +771,10 @@ export const caseTreatments = pgTable("case_treatments", {
 			foreignColumns: [sources.id],
 			name: "case_treatments_citing_source_id_fkey"
 		}),
-	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"], using: sql`true`, withCheck: sql`true`  }),
-	pgPolicy("lib_read", { as: "permissive", for: "select", to: ["nyaai_app", "nyaai_worker"] }),
-	pgPolicy("lib_editor", { as: "permissive", for: "all", to: ["nyaai_app"] }),
+	pgPolicy("lib_editor", { as: "permissive", for: "all", to: ["nyaai_app"], using: sql`(app_role() = 'library_editor'::text)`, withCheck: sql`(app_role() = 'library_editor'::text)`  }),
 	pgPolicy("lib_library", { as: "permissive", for: "all", to: ["nyaai_library"] }),
+	pgPolicy("lib_read", { as: "permissive", for: "select", to: ["nyaai_app", "nyaai_worker"] }),
+	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"] }),
 	pgPolicy("treatments_worker_suggest", { as: "permissive", for: "insert", to: ["nyaai_worker"] }),
 	check("case_treatments_suggested_by_check", sql`suggested_by = ANY (ARRAY['ai'::text, 'editor'::text])`),
 	check("case_treatments_citing_known", sql`((treatment)::text = 'good_law'::text) OR (citing_source_id IS NOT NULL) OR (citing_case_name IS NOT NULL)`),
@@ -806,8 +810,8 @@ export const uploads = pgTable("uploads", {
 			foreignColumns: [table.id],
 			name: "uploads_replaced_by_fkey"
 		}).onDelete("set null"),
-	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"], using: sql`true`, withCheck: sql`true`  }),
-	pgPolicy("own_rows", { as: "permissive", for: "all", to: ["nyaai_app", "nyaai_worker"] }),
+	pgPolicy("own_rows", { as: "permissive", for: "all", to: ["nyaai_app", "nyaai_worker"], using: sql`((college_id = app_college()) AND (owner_id = app_user()))`, withCheck: sql`((college_id = app_college()) AND (owner_id = app_user()))`  }),
+	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"] }),
 	check("uploads_status", sql`status = ANY (ARRAY['queued'::text, 'reading'::text, 'ready'::text, 'failed'::text, 'replaced'::text, 'deleted'::text])`),
 ]);
 
@@ -835,9 +839,9 @@ export const reports = pgTable("reports", {
 	index("reports_lecture").using("btree", table.lectureId.asc().nullsLast().op("uuid_ops"), table.lineKey.asc().nullsLast().op("text_ops")),
 	index("reports_page").using("btree", table.status.asc().nullsLast().op("uuid_ops"), table.createdAt.asc().nullsLast().op("uuid_ops"), table.id.asc().nullsLast().op("enum_ops")),
 	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"], using: sql`true`, withCheck: sql`true`  }),
+	pgPolicy("reports_editor", { as: "permissive", for: "all", to: ["nyaai_app"] }),
 	pgPolicy("reports_own_insert", { as: "permissive", for: "insert", to: ["nyaai_app"] }),
 	pgPolicy("reports_own_read", { as: "permissive", for: "select", to: ["nyaai_app"] }),
-	pgPolicy("reports_editor", { as: "permissive", for: "all", to: ["nyaai_app"] }),
 	pgPolicy("reports_worker", { as: "permissive", for: "all", to: ["nyaai_worker"] }),
 	check("reports_outcome_check", sql`outcome = ANY (ARRAY['fixed_chunk'::text, 'fixed_label'::text, 'fixed_mapping'::text, 'was_correct'::text])`),
 ]);
@@ -867,10 +871,10 @@ export const usage = pgTable("usage", {
 }, (table) => [
 	index("usage_owner_month").using("btree", table.ownerId.asc().nullsLast().op("timestamptz_ops"), table.createdAt.asc().nullsLast().op("timestamptz_ops")),
 	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"], using: sql`true`, withCheck: sql`true`  }),
-	pgPolicy("usage_worker", { as: "permissive", for: "all", to: ["nyaai_worker"] }),
-	pgPolicy("usage_read", { as: "permissive", for: "select", to: ["nyaai_app"] }),
-	pgPolicy("usage_library_insert", { as: "permissive", for: "insert", to: ["nyaai_library"] }),
 	pgPolicy("usage_app_insert", { as: "permissive", for: "insert", to: ["nyaai_app"] }),
+	pgPolicy("usage_library_insert", { as: "permissive", for: "insert", to: ["nyaai_library"] }),
+	pgPolicy("usage_read", { as: "permissive", for: "select", to: ["nyaai_app"] }),
+	pgPolicy("usage_worker", { as: "permissive", for: "all", to: ["nyaai_worker"] }),
 ]);
 
 export const notifications = pgTable("notifications", {
@@ -882,8 +886,8 @@ export const notifications = pgTable("notifications", {
 	readAt: timestamp("read_at", { withTimezone: true, mode: 'string' }),
 	createdAt: timestamp("created_at", { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
 }, (table) => [
-	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"], using: sql`true`, withCheck: sql`true`  }),
-	pgPolicy("own_rows", { as: "permissive", for: "all", to: ["nyaai_app", "nyaai_worker"] }),
+	pgPolicy("own_rows", { as: "permissive", for: "all", to: ["nyaai_app", "nyaai_worker"], using: sql`((college_id = app_college()) AND (owner_id = app_user()))`, withCheck: sql`((college_id = app_college()) AND (owner_id = app_user()))`  }),
+	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"] }),
 ]);
 
 export const productEvents = pgTable("product_events", {
@@ -896,9 +900,9 @@ export const productEvents = pgTable("product_events", {
 	createdAt: timestamp("created_at", { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
 }, (table) => [
 	index("events_name_time").using("btree", table.name.asc().nullsLast().op("text_ops"), table.createdAt.asc().nullsLast().op("text_ops")),
-	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"], using: sql`true`, withCheck: sql`true`  }),
+	pgPolicy("events_admin", { as: "permissive", for: "select", to: ["nyaai_app"], using: sql`((college_id = app_college()) AND (app_role() = 'admin'::text))` }),
 	pgPolicy("events_insert", { as: "permissive", for: "insert", to: ["nyaai_app", "nyaai_worker"] }),
-	pgPolicy("events_admin", { as: "permissive", for: "select", to: ["nyaai_app"] }),
+	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"] }),
 ]);
 
 export const deletionLog = pgTable("deletion_log", {
@@ -911,9 +915,9 @@ export const deletionLog = pgTable("deletion_log", {
 	startedAt: timestamp("started_at", { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
 	finishedAt: timestamp("finished_at", { withTimezone: true, mode: 'string' }),
 }, (table) => [
-	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"], using: sql`true`, withCheck: sql`true`  }),
-	pgPolicy("deletion_read", { as: "permissive", for: "select", to: ["nyaai_app"] }),
+	pgPolicy("deletion_read", { as: "permissive", for: "select", to: ["nyaai_app"], using: sql`((subject_user_id = app_user()) OR ((college_id = app_college()) AND (app_role() = 'admin'::text)))` }),
 	pgPolicy("deletion_worker", { as: "permissive", for: "all", to: ["nyaai_worker"] }),
+	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"] }),
 ]);
 
 export const users = pgTable("users", {
@@ -934,10 +938,10 @@ export const users = pgTable("users", {
 		}),
 	unique("users_email_key").on(table.email),
 	unique("users_google_sub_key").on(table.googleSub),
-	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"], using: sql`true`, withCheck: sql`true`  }),
-	pgPolicy("admin_users", { as: "permissive", for: "select", to: ["nyaai_app", "nyaai_worker"] }),
-	pgPolicy("users_self_update", { as: "permissive", for: "update", to: ["nyaai_app"] }),
+	pgPolicy("admin_users", { as: "permissive", for: "select", to: ["nyaai_app", "nyaai_worker"], using: sql`(((college_id = app_college()) AND (app_role() = ANY (ARRAY['admin'::text, 'library_editor'::text]))) OR (id = app_user()))` }),
+	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"] }),
 	pgPolicy("users_admin_update", { as: "permissive", for: "update", to: ["nyaai_app"] }),
+	pgPolicy("users_self_update", { as: "permissive", for: "update", to: ["nyaai_app"] }),
 	check("users_status_check", sql`status = ANY (ARRAY['active'::text, 'removed'::text])`),
 ]);
 
@@ -968,8 +972,8 @@ export const teacherProfiles = pgTable("teacher_profiles", {
 			foreignColumns: [templates.id],
 			name: "teacher_profiles_template_id_fkey"
 		}),
-	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"], using: sql`true`, withCheck: sql`true`  }),
-	pgPolicy("own_rows", { as: "permissive", for: "all", to: ["nyaai_app", "nyaai_worker"] }),
+	pgPolicy("own_rows", { as: "permissive", for: "all", to: ["nyaai_app", "nyaai_worker"], using: sql`((college_id = app_college()) AND (owner_id = app_user()))`, withCheck: sql`((college_id = app_college()) AND (owner_id = app_user()))`  }),
+	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"] }),
 ]);
 
 export const libraryGaps = pgTable("library_gaps", {
@@ -1006,9 +1010,9 @@ export const libraryGaps = pgTable("library_gaps", {
 			name: "library_gaps_resolved_by_fkey"
 		}).onDelete("set null"),
 	unique("library_gaps_college_id_question_key_key").on(table.collegeId, table.questionKey),
-	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"], using: sql`true`, withCheck: sql`true`  }),
-	pgPolicy("gaps_editor", { as: "permissive", for: "all", to: ["nyaai_app"] }),
+	pgPolicy("gaps_editor", { as: "permissive", for: "all", to: ["nyaai_app"], using: sql`(((college_id = app_college()) OR (college_id = global_college())) AND (app_role() = ANY (ARRAY['library_editor'::text, 'admin'::text])))`, withCheck: sql`(((college_id = app_college()) OR (college_id = global_college())) AND (app_role() = ANY (ARRAY['library_editor'::text, 'admin'::text])))`  }),
 	pgPolicy("gaps_library", { as: "permissive", for: "all", to: ["nyaai_library"] }),
+	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"] }),
 ]);
 
 export const sourceCopies = pgTable("source_copies", {
@@ -1050,10 +1054,10 @@ export const sourceCopies = pgTable("source_copies", {
 			name: "source_copies_load_run_id_fkey"
 		}).onDelete("set null"),
 	unique("source_copies_source_id_content_hash_key").on(table.sourceId, table.contentHash),
-	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"], using: sql`true`, withCheck: sql`true`  }),
-	pgPolicy("copies_read", { as: "permissive", for: "select", to: ["nyaai_app", "nyaai_worker"] }),
+	pgPolicy("copies_editor", { as: "permissive", for: "insert", to: ["nyaai_app"], withCheck: sql`((app_role() = 'library_editor'::text) AND (in_use = false))`  }),
 	pgPolicy("copies_library", { as: "permissive", for: "all", to: ["nyaai_library"] }),
-	pgPolicy("copies_editor", { as: "permissive", for: "insert", to: ["nyaai_app"] }),
+	pgPolicy("copies_read", { as: "permissive", for: "select", to: ["nyaai_app", "nyaai_worker"] }),
+	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"] }),
 ]);
 
 export const chunks = pgTable("chunks", {
@@ -1125,11 +1129,11 @@ export const chunks = pgTable("chunks", {
 			name: "chunks_changed_by_fkey"
 		}).onDelete("set null"),
 	unique("chunks_source_id_content_hash_key").on(table.sourceId, table.contentHash),
-	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"], using: sql`true`, withCheck: sql`true`  }),
-	pgPolicy("chunks_read", { as: "permissive", for: "select", to: ["nyaai_app", "nyaai_worker"] }),
+	pgPolicy("chunks_editor_review", { as: "permissive", for: "update", to: ["nyaai_app"], using: sql`((visibility = 'shared'::visibility) AND (app_role() = 'library_editor'::text))`, withCheck: sql`((visibility = 'shared'::visibility) AND (app_role() = 'library_editor'::text))`  }),
 	pgPolicy("chunks_own_write", { as: "permissive", for: "all", to: ["nyaai_worker"] }),
+	pgPolicy("chunks_read", { as: "permissive", for: "select", to: ["nyaai_app", "nyaai_worker"] }),
 	pgPolicy("chunks_shared_write", { as: "permissive", for: "all", to: ["nyaai_library"] }),
-	pgPolicy("chunks_editor_review", { as: "permissive", for: "update", to: ["nyaai_app"] }),
+	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"] }),
 	check("chunks_para_no_source_check", sql`para_no_source = ANY (ARRAY['court'::text, 'nyaai'::text])`),
 	check("chunks_kind_check", sql`kind = ANY (ARRAY['section'::text, 'subsection'::text, 'article'::text, 'clause'::text, 'paragraph'::text, 'paragraph_block'::text, 'heading_block'::text, 'slide'::text, 'headnote'::text, 'record'::text, 'speech'::text, 'report_paragraph'::text, 'paper_paragraph'::text, 'schedule'::text, 'form'::text])`),
 	check("chunks_part_check", sql`part = ANY (ARRAY['judgment'::text, 'editorial'::text, 'record'::text])`),
@@ -1152,9 +1156,9 @@ export const sourceIdentifiers = pgTable("source_identifiers", {
 			name: "source_identifiers_source_id_fkey"
 		}).onDelete("cascade"),
 	unique("source_identifiers_source_id_scheme_normalized_key").on(table.sourceId, table.scheme, table.normalized),
-	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"], using: sql`true`, withCheck: sql`true`  }),
+	pgPolicy("identifiers_library", { as: "permissive", for: "all", to: ["nyaai_library"], using: sql`true`, withCheck: sql`true`  }),
 	pgPolicy("identifiers_read", { as: "permissive", for: "select", to: ["nyaai_app", "nyaai_worker"] }),
-	pgPolicy("identifiers_library", { as: "permissive", for: "all", to: ["nyaai_library"] }),
+	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"] }),
 	check("source_identifiers_scheme_check", sql`scheme = ANY (ARRAY['neutral'::text, 'scr'::text, 'scc'::text, 'air'::text, 'other_report'::text, 'cnr'::text, 'case_no'::text, 'act_no'::text, 'lci_report'::text, 'doi'::text, 'kanoon_tid'::text, 'escr_path'::text, 'gazette'::text])`),
 ]);
 
@@ -1190,9 +1194,9 @@ export const sourceLinks = pgTable("source_links", {
 			foreignColumns: [sources.id],
 			name: "source_links_to_source_fkey"
 		}).onDelete("set null"),
-	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"], using: sql`true`, withCheck: sql`true`  }),
+	pgPolicy("links_library", { as: "permissive", for: "all", to: ["nyaai_library"], using: sql`true`, withCheck: sql`true`  }),
 	pgPolicy("links_read", { as: "permissive", for: "select", to: ["nyaai_app", "nyaai_worker"] }),
-	pgPolicy("links_library", { as: "permissive", for: "all", to: ["nyaai_library"] }),
+	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"] }),
 	check("source_links_kind_check", sql`kind = ANY (ARRAY['cites'::text, 'applies'::text, 'amends'::text, 'inserts'::text, 'substitutes'::text, 'omits'::text, 'repeals'::text, 'appeal_from'::text, 'connected_with'::text, 'draft_of'::text])`),
 	check("source_links_found_by_check", sql`found_by = ANY (ARRAY['editorial'::text, 'code'::text, 'ai'::text, 'editor'::text])`),
 ]);
@@ -1210,9 +1214,9 @@ export const ingestRuns = pgTable("ingest_runs", {
 	startedAt: timestamp("started_at", { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
 	finishedAt: timestamp("finished_at", { withTimezone: true, mode: 'string' }),
 }, (table) => [
-	pgPolicy("runs_library", { as: "permissive", for: "all", to: ["nyaai_library"], using: sql`true`, withCheck: sql`true`  }),
-	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"] }),
+	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"], using: sql`true`, withCheck: sql`true`  }),
 	pgPolicy("runs_editor", { as: "permissive", for: "select", to: ["nyaai_app"] }),
+	pgPolicy("runs_library", { as: "permissive", for: "all", to: ["nyaai_library"] }),
 	check("ingest_runs_status_check", sql`status = ANY (ARRAY['running'::text, 'done'::text, 'partial'::text, 'failed'::text])`),
 ]);
 
@@ -1250,14 +1254,31 @@ export const duplicatePairs = pgTable("duplicate_pairs", {
 			foreignColumns: [users.id],
 			name: "duplicate_pairs_decided_by_fkey"
 		}).onDelete("set null"),
-	pgPolicy("pairs_editor_add", { as: "permissive", for: "insert", to: ["nyaai_app"], withCheck: sql`(app_role() = 'library_editor'::text)`  }),
-	pgPolicy("pairs_editor_read", { as: "permissive", for: "select", to: ["nyaai_app"] }),
+	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"], using: sql`true`, withCheck: sql`true`  }),
+	pgPolicy("pairs_editor_add", { as: "permissive", for: "insert", to: ["nyaai_app"] }),
 	pgPolicy("pairs_editor_answer", { as: "permissive", for: "update", to: ["nyaai_app"] }),
+	pgPolicy("pairs_editor_read", { as: "permissive", for: "select", to: ["nyaai_app"] }),
 	pgPolicy("pairs_library", { as: "permissive", for: "all", to: ["nyaai_library"] }),
-	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"] }),
 	check("duplicate_pairs_signals_check", sql`signals <@ ARRAY['same_file'::text, 'same_text'::text, 'same_citation'::text, 'same_parties_date'::text, 'same_parties'::text, 'same_act'::text, 'same_title_date'::text, 'editor'::text]`),
 	check("duplicate_pairs_verdict_check", sql`verdict = ANY (ARRAY['open'::text, 'same'::text, 'different'::text])`),
 	check("duplicate_pairs_check", sql`keep_id <> other_id`),
+]);
+
+export const libraryTerms = pgTable("library_terms", {
+	key: text().primaryKey().notNull(),
+	licence: text().notNull(),
+	credit: text(),
+	useScope: useScope("use_scope").notNull(),
+	mayStore: boolean("may_store").default(true).notNull(),
+	mayAdapt: boolean("may_adapt").default(true).notNull(),
+	licenceEvidence: text("licence_evidence").notNull(),
+	checkedOn: date("checked_on"),
+	permissionRef: text("permission_ref"),
+	updatedAt: timestamp("updated_at", { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+}, (table) => [
+	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"], using: sql`true`, withCheck: sql`true`  }),
+	pgPolicy("terms_library", { as: "permissive", for: "all", to: ["nyaai_library"] }),
+	pgPolicy("terms_read", { as: "permissive", for: "select", to: ["nyaai_app", "nyaai_worker"] }),
 ]);
 
 export const lawMappingItems = pgTable("law_mapping_items", {
@@ -1271,10 +1292,10 @@ export const lawMappingItems = pgTable("law_mapping_items", {
 			name: "law_mapping_items_mapping_id_fkey"
 		}).onDelete("cascade"),
 	primaryKey({ columns: [table.mappingId, table.side, table.section], name: "law_mapping_items_pkey"}),
-	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"], using: sql`true`, withCheck: sql`true`  }),
-	pgPolicy("lib_read", { as: "permissive", for: "select", to: ["nyaai_app", "nyaai_worker"] }),
-	pgPolicy("lib_editor", { as: "permissive", for: "all", to: ["nyaai_app"] }),
+	pgPolicy("lib_editor", { as: "permissive", for: "all", to: ["nyaai_app"], using: sql`(app_role() = 'library_editor'::text)`, withCheck: sql`(app_role() = 'library_editor'::text)`  }),
 	pgPolicy("lib_library", { as: "permissive", for: "all", to: ["nyaai_library"] }),
+	pgPolicy("lib_read", { as: "permissive", for: "select", to: ["nyaai_app", "nyaai_worker"] }),
+	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"] }),
 	check("law_mapping_items_side_check", sql`side = ANY (ARRAY['old'::text, 'new'::text])`),
 ]);
 

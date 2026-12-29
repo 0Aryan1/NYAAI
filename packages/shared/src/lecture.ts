@@ -214,6 +214,8 @@ export const SlideLine = z.object({
       citationId: z.uuid(),
       label: z.string(),
       provisional: z.boolean(),
+      /** Testing-only material shown before its permission arrived (step 8): labelled "permission pending". */
+      permissionPending: z.boolean().default(false),
       caseStatus: z.string().nullable(),
     }),
   ),
@@ -251,6 +253,9 @@ export const CitationSource = z.object({
   text: z.string().nullable(),
   url: z.string().nullable(),
   provisional: z.boolean(),
+  /** The exact credit its terms ask for ("Supreme Court of India, Supreme Court Reports (eSCR); …"), if any. */
+  credit: z.string().nullable().default(null),
+  permissionPending: z.boolean().default(false),
   caseStatus: z.string().nullable(),
   checks: z.array(
     z.object({ name: z.string(), result: z.enum(['pass', 'fail', 'grey', 'skipped']), detail: z.string().nullable() }),

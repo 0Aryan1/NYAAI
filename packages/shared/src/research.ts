@@ -81,6 +81,10 @@ export const EvidenceRow = z.object({
   /** Which sub-question found it (1-based). */
   subQuestion: z.number().int(),
   provisional: z.boolean(),
+  /** The exact credit its terms ask for, if any (step 8). */
+  credit: z.string().nullable().default(null),
+  /** Testing-only material shown before its permission arrived: labelled "permission pending". */
+  permissionPending: z.boolean().default(false),
 });
 export type EvidenceRow = z.infer<typeof EvidenceRow>;
 

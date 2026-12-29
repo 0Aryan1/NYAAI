@@ -289,6 +289,8 @@ export async function runResearch(
     decidedOn: s.meta.decidedOn ?? null,
     subQuestion,
     provisional: s.provisional,
+    credit: s.credit ?? null,
+    permissionPending: s.permissionPending ?? false,
   }));
   const brief: ResearchBrief = {
     shortAnswer: shortAnswer.lines,

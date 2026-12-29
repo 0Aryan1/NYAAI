@@ -14,7 +14,9 @@ const line = (over: Partial<SlideLine>): SlideLine => ({
   status: 'supported',
   flag: null,
   flagReason: null,
-  sources: [{ tag: 'S1', citationId: C, label: 's. 56 ICA', provisional: false, caseStatus: null }],
+  sources: [
+    { tag: 'S1', citationId: C, label: 's. 56 ICA', provisional: false, permissionPending: false, caseStatus: null },
+  ],
   risk: 'normal',
   edited: false,
   ...over,
@@ -122,6 +124,7 @@ describe('slide view (footnotes) vs check view', () => {
       citationId: cid,
       label,
       provisional: false,
+      permissionPending: false,
       caseStatus: null,
     });
     const slide: StudioSlide = {

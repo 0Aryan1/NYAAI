@@ -11,11 +11,18 @@ export function openPoints(slides: StudioSlide[]): { slide: number; lineKey: str
 /** Footnote numbers for one slide: each distinct source label gets one number, in reading order. */
 export function footnoteNumbers(slide: StudioSlide): {
   byCitation: Map<string, number>;
-  notes: { n: number; label: string; provisional: boolean; grey: boolean; citationId: string }[];
+  notes: {
+    n: number;
+    label: string;
+    provisional: boolean;
+    permissionPending: boolean;
+    grey: boolean;
+    citationId: string;
+  }[];
 } {
   const byLabel = new Map<string, number>();
   const byCitation = new Map<string, number>();
-  const notes: { n: number; label: string; provisional: boolean; grey: boolean; citationId: string }[] = [];
+  const notes: ReturnType<typeof footnoteNumbers>['notes'] = [];
   for (const line of [...slide.lines, ...slide.notes]) {
     for (const s of line.sources) {
       let n = byLabel.get(s.label);
@@ -26,6 +33,7 @@ export function footnoteNumbers(slide: StudioSlide): {
           n,
           label: s.label,
           provisional: s.provisional,
+          permissionPending: s.permissionPending ?? false,
           grey: s.caseStatus === 'not_verified',
           citationId: s.citationId,
         });

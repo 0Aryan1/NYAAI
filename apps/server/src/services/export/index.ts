@@ -76,15 +76,25 @@ export async function exportPptx(
         title: string | null;
         span_text: string;
         case_status: string | null;
+        credit: string | null;
+        use_scope: string | null;
       }>(
-        `select ci.id, ci.source_label, s.title, ci.span_text, cs.status as case_status
+        `select ci.id, ci.source_label, s.title, ci.span_text, cs.status as case_status, s.credit, s.use_scope::text as use_scope
            from citations ci left join sources s on s.id = ci.source_id left join case_status_v cs on cs.source_id = ci.source_id
           where ci.id = any($1::uuid[])`,
         [ids],
       )
     ).rows.map((r): [string, CitationDetail] => [
       r.id,
-      { citationId: r.id, label: r.source_label ?? '', title: r.title, span: r.span_text, caseStatus: r.case_status },
+      {
+        citationId: r.id,
+        label: r.source_label ?? '',
+        title: r.title,
+        span: r.span_text,
+        caseStatus: r.case_status,
+        credit: r.credit,
+        permissionPending: r.use_scope === 'testing_only',
+      },
     ]),
   );
   const notCovered = (

@@ -99,6 +99,8 @@ export const ExploreAnswer = z.object({
       text: z.string(),
       spans: z.array(z.string()),
       provisional: z.boolean(),
+      credit: z.string().nullable().default(null),
+      permissionPending: z.boolean().default(false),
       caseStatus: CaseStatus.nullable(),
     }),
   ),

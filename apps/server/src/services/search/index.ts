@@ -68,6 +68,9 @@ export interface RetrievedSource {
   };
   status: { law?: string; case?: string };
   provisional: boolean;
+  /** The exact credit its terms ask for, if any; and whether it is testing-only material (step 8). */
+  credit?: string | null;
+  permissionPending?: boolean;
   rerankScore: number | null;
   /** Relevance plus authority (court, bench, official copy, the court's own reasoning): what sources are ordered by. */
   standing: Standing;
@@ -119,6 +122,8 @@ interface Row {
   origin: string;
   roles_sampled: boolean;
   source_status: string;
+  credit: string | null;
+  use_scope: string;
   case_status: string | null;
   court_level: string | null;
   bench_size: number | null;
@@ -141,11 +146,13 @@ const FILTERS = `
   and (c.valid_to is null or c.valid_to > $2::date)
   and ($3::boolean or c.law_status is distinct from 'repealed')
   and ($4::text[] is null or c.court_level is null or c.court_level = any($4))
-  and ($5::text[] is null or c.act_name is null or c.act_name = any($5))`;
+  and ($5::text[] is null or c.act_name is null or c.act_name = any($5))
+  and not exists (select 1 from sources b where b.id = c.source_id and b.use_scope = 'blocked')`;
 
 const ROW_COLUMNS = `c.id, c.source_id, c.parent_id, c.seq, c.kind, c.header, c.text, c.act_name, c.section, c.article, c.para_no,
   c.opinion, c.para_role, c.court, c.decided_on, c.law_status, c.source_type, c.status, s.origin, s.roles_sampled,
-  s.status as source_status, cs.status as case_status, s.court_level, s.bench_size, c.visibility`;
+  s.status as source_status, cs.status as case_status, s.court_level, s.bench_size, c.visibility, s.credit,
+  s.use_scope::text as use_scope`;
 const ROW_JOINS = `join sources s on s.id = c.source_id left join case_status_v cs on cs.source_id = c.source_id`;
 
 export async function search(db: pg.PoolClient, req: SearchRequest, deps: SearchDeps): Promise<SearchResult> {
@@ -397,6 +404,8 @@ async function expand(
         case: row.source_type === 'judgment' ? (row.case_status ?? 'not_verified') : undefined,
       },
       provisional: row.status === 'provisional' || row.source_status === 'provisional',
+      credit: row.credit,
+      permissionPending: row.use_scope === 'testing_only',
       rerankScore: score,
       standing: standingOfRow(row, score),
     };

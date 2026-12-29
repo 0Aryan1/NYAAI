@@ -218,6 +218,7 @@ export function SlideCanvas({
                   <sup>{f.n}</sup> {f.label}
                   {f.grey ? ' · status not verified' : ''}
                   {f.provisional ? ' · not yet reviewed' : ''}
+                  {f.permissionPending ? ' · permission pending' : ''}
                 </button>
               ))}
             </footer>

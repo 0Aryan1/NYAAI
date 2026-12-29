@@ -288,6 +288,8 @@ export async function answerQuestion(
         text: s.text,
         spans: spans.get(s.tag) ?? [],
         provisional: s.provisional,
+        credit: s.credit ?? null,
+        permissionPending: s.permissionPending ?? false,
         caseStatus: (s.status.case as ExploreAnswer['sources'][number]['caseStatus']) ?? null,
       })),
     notFound: reply.notFound,

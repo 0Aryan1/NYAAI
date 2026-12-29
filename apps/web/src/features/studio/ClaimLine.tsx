@@ -149,7 +149,7 @@ export function ClaimLine({
               'ml-0.5 align-super text-[0.7em] font-medium hover:underline',
               grey ? 'text-flag-grey' : 'text-accent',
             )}
-            title={`${s.label}${grey ? ' · status not verified' : ''}${s.provisional ? ' · not yet reviewed' : ''}`}
+            title={`${s.label}${grey ? ' · status not verified' : ''}${s.provisional ? ' · not yet reviewed' : ''}${s.permissionPending ? ' · permission pending' : ''}`}
             aria-label={`Source ${n}: ${s.label}${grey ? ', status not verified' : ''}`}
           >
             {n}

@@ -67,11 +67,13 @@ function AnswerCard({ question, answer }: { question: string; answer: ExploreAns
           <p className="mb-2 text-xs text-muted">
             {source.header}
             {source.provisional && ' · not yet reviewed by the library team'}
+            {source.permissionPending && ' · permission pending'}
             {source.caseStatus && ` · ${caseStatusLabel(source.caseStatus)}`}
           </p>
           <p className="whitespace-pre-line leading-relaxed">
             <HighlightedPassage text={source.text} span={source.spans[0]} />
           </p>
+          {source.credit && <p className="mt-2 text-xs text-muted">Source: {source.credit}</p>}
         </div>
       )}
     </article>

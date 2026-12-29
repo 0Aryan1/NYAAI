@@ -29,6 +29,10 @@
  *   pnpm library link-cases --file <pack.json> [--dry]
  *                                             link each leading case to its topics (from the pack's note on it:
  *                                             sections and topic names; or the topics the pack names); unconfirmed
+ *   pnpm library terms [--grant <key> --ref "<email or letter, date>"]
+ *                                             the licence, credit and scope of each place documents come from,
+ *                                             how many works use them and which terms are still to read; --grant
+ *                                             records a permission (e.g. law_commission) and its works follow
  *   pnpm library identifiers [--source <uuid>] [--acts] [--dry]
  *                                             citations, links and Act numbers in one standard form, and the
  *                                             addresses of works and units (new loads get them on finishing);
@@ -103,6 +107,8 @@ const { values } = parseArgs({
     only: { type: 'string' },
     dry: { type: 'boolean' },
     acts: { type: 'boolean' },
+    grant: { type: 'string' },
+    ref: { type: 'string' },
   },
 });
 
@@ -564,6 +570,42 @@ try {
     console.log(
       `${keys.length} Kanoon file(s) no source uses; ${values.dry ? 'dry run, nothing written' : `${linked} link(s) kept as copies`}.`,
     );
+  } else if (command === 'terms') {
+    // Library step 8 (0027): the terms of each place documents come from, how many works use them, and which still
+    // have to be read. --grant <key> --ref "<email or letter, date>" records a permission: the place's material is
+    // shown to teachers without the "permission pending" label, and its works and copies follow at once.
+    if (values.grant) {
+      if (!values.ref) throw new Error('--grant needs --ref "<the email or letter granting permission, and its date>"');
+      const r = await library.query(
+        `update library_terms set licence = 'permission-granted', use_scope = 'any', permission_ref = $2,
+                licence_evidence = $2, checked_on = current_date, updated_at = now()
+          where key = $1 returning key`,
+        [values.grant, values.ref],
+      );
+      if (!r.rowCount) throw new Error(`No terms are kept for "${values.grant}"`);
+      console.log(`Permission recorded for ${values.grant}.`);
+    }
+    const rows = (
+      await library.query<{
+        key: string;
+        licence: string;
+        use_scope: string;
+        checked_on: string | null;
+        works: number;
+        copies: number;
+      }>(
+        `select t.key, t.licence, t.use_scope::text, to_char(t.checked_on, 'YYYY-MM-DD') as checked_on,
+                (select count(*)::int from sources s where coalesce(s.via, s.origin::text) = t.key and s.status <> 'retired') as works,
+                (select count(*)::int from source_copies c where coalesce(c.via, c.origin::text) = t.key) as copies
+           from library_terms t order by (t.licence = 'terms-not-verified') desc, works desc, t.key`,
+      )
+    ).rows;
+    for (const r of rows)
+      console.log(
+        `  ${r.key.padEnd(36)} ${r.licence.padEnd(22)} ${r.use_scope.padEnd(13)} ${String(r.works).padStart(5)} works ${String(r.copies).padStart(5)} copies  ${r.checked_on ? `read ${r.checked_on}` : 'NOT READ'}`,
+      );
+    const open = rows.filter((r) => r.licence === 'terms-not-verified' && r.works + r.copies > 0);
+    if (open.length) console.log(`Terms still to read for material held: ${open.map((r) => r.key).join(', ')}.`);
   } else if (command === 'identifiers') {
     // Library step 7: identifiers, work and unit addresses for what is already held (new loads get them in
     // finishSource). --acts first asks India Code for the number of each Act loaded without it, matching the Act by
@@ -804,7 +846,7 @@ try {
     }
   } else {
     console.error(
-      'Usage: pnpm library finish (--all | --source <id>) | relabel (--all | --source <id>) | kanoon --tid <n> | gaps [--state …] | lookup (--question "…" [--as <email>] | --gap <id>) | pack --file <pack.json> [--only acts|cases] [--dry] | official [--source <id>] [--dry] | identifiers [--source <id>] [--acts] [--dry] | duplicates [--source <id>] [--dry]',
+      'Usage: pnpm library finish (--all | --source <id>) | relabel (--all | --source <id>) | kanoon --tid <n> | gaps [--state …] | lookup (--question "…" [--as <email>] | --gap <id>) | pack --file <pack.json> [--only acts|cases] [--dry] | official [--source <id>] [--dry] | terms [--grant <key> --ref "…"] | identifiers [--source <id>] [--acts] [--dry] | duplicates [--source <id>] [--dry]',
     );
     process.exitCode = 1;
   }

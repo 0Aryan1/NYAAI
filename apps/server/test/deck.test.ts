@@ -19,6 +19,7 @@ const src = (citationId: string, label: string, caseStatus: string | null = null
   citationId,
   label,
   provisional: false,
+  permissionPending: false,
   caseStatus,
 });
 const slide = (o: Partial<StudioSlide>): StudioSlide => ({
@@ -102,6 +103,53 @@ describe('the downloaded deck (LLD §10.2–10.3)', () => {
     ]);
     expect(deck.notVerified).toEqual(['Associate Builders v. DDA']);
     expect(deck.notCovered).toEqual(['Explanation 1 to s. 34 (s. 34)']);
+  });
+
+  it('gives each credit once on a closing slide, with the credit and "permission pending" in the notes', () => {
+    const credit =
+      'Supreme Court of India, Supreme Court Reports (eSCR); copy from the Indian Supreme Court Judgments dataset on AWS Open Data, CC BY 4.0';
+    const details = new Map<string, CitationDetail>([
+      [
+        'a',
+        {
+          citationId: 'a',
+          label: 'Associate Builders ¶35',
+          title: 'Associate Builders v. DDA',
+          span: 'x',
+          caseStatus: null,
+          credit,
+        },
+      ],
+      [
+        'b',
+        { citationId: 'b', label: 'Ssangyong ¶40', title: 'Ssangyong v. NHAI', span: 'y', caseStatus: null, credit },
+      ],
+      [
+        'r',
+        {
+          citationId: 'r',
+          label: '246th Report ¶3.1',
+          title: 'Law Commission of India, 246th Report',
+          span: 'z',
+          caseStatus: null,
+          credit: 'Law Commission of India',
+          permissionPending: true,
+        },
+      ],
+    ]);
+    const deck = planDeck(
+      [
+        slide({ lines: [line({ sources: [src('a', 'Associate Builders ¶35')] })] }),
+        slide({ lines: [line({ sources: [src('b', 'Ssangyong ¶40'), src('r', '246th Report ¶3.1')] })] }),
+      ],
+      details,
+      { withFlags: true, notCovered: [] },
+    );
+    expect(deck.credits).toEqual([credit, 'Law Commission of India']);
+    expect(deck.permissionPending).toEqual(['Law Commission of India, 246th Report']);
+    expect(deck.slides[1]!.notes).toContain('Source: Law Commission of India');
+    expect(deck.slides[1]!.notes).toContain('PERMISSION PENDING');
+    expect(deck.slides[0]!.notes).not.toContain('PERMISSION PENDING');
   });
 
   it('names the file after the lecture (PPT-3)', () => {

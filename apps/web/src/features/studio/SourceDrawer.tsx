@@ -55,13 +55,17 @@ export function SourceDrawer({ citationId, onClose }: { citationId: string; onCl
       {d && (
         // Keyed by citation: a new line opens its source at the top, not where the last one was scrolled to.
         <div key={citationId} className="min-h-0 flex-1 space-y-4 relative overflow-y-auto pr-1">
-          {(d.provisional || live) && (
+          {(d.provisional || d.permissionPending || live) && (
             <div className="flex flex-wrap gap-2">
               {d.provisional && <Pill tone="grey">Not yet reviewed by the library team</Pill>}
+              {d.permissionPending && (
+                <Pill tone="grey">Permission pending: used before the publisher's permission arrived</Pill>
+              )}
               {live && <CaseStatusPill status={live} />}
             </div>
           )}
           {d.header && <p className="text-xs text-muted">{d.header}</p>}
+          {d.credit && <p className="text-xs text-muted">Source: {d.credit}</p>}
           <div className="rounded-card border border-border bg-bg p-3 text-sm leading-relaxed">
             {d.text ? (
               <p className={highlight(d.text, d.span) ? undefined : 'whitespace-pre-line'}>

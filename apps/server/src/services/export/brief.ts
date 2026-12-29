@@ -79,6 +79,9 @@ export function planBrief(
   }
   if (b.openQuestions.length) sections.push({ heading: 'Open questions', bullets: b.openQuestions });
   if (b.notFound.length) sections.push({ heading: 'Not found in the sources', bullets: b.notFound });
+  // Licences such as CC BY need the credit wherever the text is reused: each credit once.
+  const credits = [...new Set(b.evidence.flatMap((e) => (e.credit ? [e.credit] : [])))];
+  if (credits.length) sections.push({ heading: 'Sources and credits', bullets: credits });
   const years =
     run.scope.fromYear || run.scope.toYear
       ? ` · judgments ${run.scope.fromYear ?? 'any year'}–${run.scope.toYear ?? 'now'}`
@@ -96,6 +99,8 @@ export function planBrief(
         e.decidedOn,
         `found for question ${e.subQuestion}`,
         e.provisional ? 'not yet reviewed by the library team' : null,
+        e.permissionPending ? 'permission pending' : null,
+        e.credit ? `Source: ${e.credit}` : null,
       ]
         .filter(Boolean)
         .join(' · '),

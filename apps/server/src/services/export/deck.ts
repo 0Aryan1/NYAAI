@@ -15,6 +15,10 @@ export interface CitationDetail {
   title: string | null;
   span: string;
   caseStatus: string | null;
+  /** The exact credit its terms ask for (step 8), shown in the notes and on the closing credits slide. */
+  credit?: string | null;
+  /** Testing-only material shown before its permission arrived. */
+  permissionPending?: boolean;
 }
 
 export interface DeckLine {
@@ -44,6 +48,11 @@ export interface OpenPoint {
 
 export interface Deck {
   slides: DeckSlide[];
+  /** Every credit the sources ask for, each once, in order of first use: a visible closing slide (licences such as
+   * CC BY need the credit wherever the material is reused). */
+  credits: string[];
+  /** Sources used before their permission arrived: in the notes and on the hidden slide. */
+  permissionPending: string[];
   verify: OpenPoint[];
   notVerified: string[];
   notCovered: string[];
@@ -79,6 +88,8 @@ export function planDeck(
   const out: DeckSlide[] = [];
   const verify: OpenPoint[] = [];
   const notVerified = new Set<string>();
+  const credits = new Set<string>();
+  const pending = new Set<string>();
 
   slides.forEach((s, i) => {
     const n = i + 1;
@@ -91,8 +102,10 @@ export function planDeck(
         numbers.set(src.label, numbers.size + 1);
         const d = citations.get(src.citationId);
         sources.push(
-          `[${numbers.size}] ${src.label}${d?.title && !src.label.includes(d.title) ? ` (${d.title})` : ''}${d?.span ? ` — ${quoted(d.span)}` : ''}`,
+          `[${numbers.size}] ${src.label}${d?.title && !src.label.includes(d.title) ? ` (${d.title})` : ''}${d?.span ? ` — ${quoted(d.span)}` : ''}${d?.credit ? `\n    Source: ${d.credit}` : ''}${d?.permissionPending ? "\n    PERMISSION PENDING: used before its publisher's permission arrived" : ''}`,
         );
+        if (d?.credit) credits.add(d.credit);
+        if (d?.permissionPending) pending.add(d.title ?? src.label);
         if (src.caseStatus === 'not_verified' && d?.title) notVerified.add(d.title);
       }
     }
@@ -146,7 +159,14 @@ export function planDeck(
     );
   });
 
-  return { slides: out, verify, notVerified: [...notVerified], notCovered: opts.withFlags ? opts.notCovered : [] };
+  return {
+    slides: out,
+    credits: [...credits],
+    permissionPending: [...pending],
+    verify,
+    notVerified: [...notVerified],
+    notCovered: opts.withFlags ? opts.notCovered : [],
+  };
 }
 
 /** PPT-3: "L09_Frustration_of_Contract.pptx" in a course, "OneOff_<Topic>_<YYYY-MM-DD>.pptx" otherwise. */

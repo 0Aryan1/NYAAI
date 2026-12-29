@@ -245,6 +245,20 @@ describe.skipIf(!up)('search service (integration)', () => {
     expect(held!.status.case).toBe('not_verified');
   });
 
+  it('labels testing-only material "permission pending" with its credit, and never returns blocked material', async () => {
+    try {
+      await owner.query("update sources set use_scope = 'testing_only', credit = 'Test Reporter' where id = $1", [
+        sourceCase,
+      ]);
+      const pending = (await run('herd graze fenced meadow hold')).sources.find((s) => s.sourceId === sourceCase);
+      expect(pending).toMatchObject({ permissionPending: true, credit: 'Test Reporter' });
+      await owner.query("update sources set use_scope = 'blocked' where id = $1", [sourceCase]);
+      const blocked = await run('herd graze fenced meadow hold');
+      expect(blocked.sources.some((s) => s.sourceId === sourceCase)).toBe(false);
+    } finally {
+      await owner.query("update sources set use_scope = 'any', credit = null where id = $1", [sourceCase]);
+    }
+  });
   it('says not_found when nothing reaches the score, and falls back to fused order when the reranker is down', async () => {
     expect((await run('quantum chromodynamics of galaxies')).outcome).toBe('not_found');
     const fb = await run(`zebra graze grazing rights ${tag}`, {}, downVoyage);

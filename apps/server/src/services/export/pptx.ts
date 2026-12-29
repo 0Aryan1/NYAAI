@@ -195,8 +195,30 @@ export async function renderPptx(deck: Deck, meta: { topic: string; subtitle: st
     if (d.notes) s.addNotes(d.notes);
   });
 
+  // Sources and credits: shown in class, because licences such as CC BY need the credit wherever the text is reused.
+  if (deck.credits.length) {
+    const cr = pptx.addSlide();
+    cr.addText('Sources and credits', {
+      x: 0.7,
+      y: 0.5,
+      w: 11.9,
+      h: 0.8,
+      fontFace: FONT,
+      fontSize: 28,
+      bold: true,
+      color: C.text,
+    });
+    cr.addText(
+      deck.credits.map((text) => ({
+        text,
+        options: { fontSize: 12, color: C.text, bullet: { indent: 14 }, breakLine: true },
+      })),
+      { x: 0.7, y: 1.4, w: 11.9, h: 5.7, fontFace: FONT, valign: 'top', fit: 'shrink' },
+    );
+  }
+
   // Hidden last slide: every open point, for her, never shown in class (LLD §10.3).
-  if (deck.verify.length || deck.notVerified.length || deck.notCovered.length) {
+  if (deck.verify.length || deck.notVerified.length || deck.notCovered.length || deck.permissionPending.length) {
     const h = pptx.addSlide();
     h.hidden = true;
     h.addText('Points to verify (hidden slide)', {
@@ -225,6 +247,10 @@ export async function renderPptx(deck: Deck, meta: { topic: string; subtitle: st
     if (deck.notCovered.length) {
       head('[~] Not covered');
       deck.notCovered.forEach(item);
+    }
+    if (deck.permissionPending.length) {
+      head("[P] Permission pending: used before the publisher's permission arrived");
+      deck.permissionPending.forEach(item);
     }
     h.addText(rows, { x: 0.7, y: 1.4, w: 11.9, h: 5.7, fontFace: FONT, valign: 'top', fit: 'shrink' });
     h.addNotes(rows.map((r) => r.text).join('\n'));

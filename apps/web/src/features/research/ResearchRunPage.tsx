@@ -292,6 +292,7 @@ export function ResearchRunPage() {
                       {[e.court, e.decidedOn].filter(Boolean).join(' · ')}
                       {(e.court || e.decidedOn) && ' · '}found for question {e.subQuestion}
                       {e.provisional && ' · not yet reviewed by the library team'}
+                      {e.permissionPending && ' · permission pending'}
                     </p>
                     <p className={cn('mt-2 whitespace-pre-line leading-relaxed', !expanded && 'line-clamp-4')}>
                       <HighlightedPassage text={e.text} span={e.spans[0]} />
@@ -304,6 +305,7 @@ export function ResearchRunPage() {
                     >
                       {expanded ? 'Show less' : 'Show the whole passage'}
                     </button>
+                    {e.credit && <p className="mt-1 text-xs text-muted">Source: {e.credit}</p>}
                   </li>
                 );
               })}

@@ -56,6 +56,8 @@ export const sampleRun: Pick<ResearchRunView, 'question' | 'scope' | 'brief' | '
         decidedOn: null,
         subQuestion: 1,
         provisional: false,
+        credit: null,
+        permissionPending: false,
       },
       {
         tag: 'S2',
@@ -70,6 +72,8 @@ export const sampleRun: Pick<ResearchRunView, 'question' | 'scope' | 'brief' | '
         decidedOn: '2019-05-08',
         subQuestion: 2,
         provisional: true,
+        credit: null,
+        permissionPending: false,
       },
     ],
   },
@@ -100,6 +104,26 @@ describe('a research brief as a file (RES-5)', () => {
       status: 'Status not verified',
       meta: 'Supreme Court of India · 2019-05-08 · found for question 2 · not yet reviewed by the library team',
     });
+  });
+
+  it('credits each source once in a closing section, and marks permission pending', () => {
+    const credit = 'Law Commission of India';
+    const run = {
+      ...sampleRun,
+      brief: {
+        ...sampleRun.brief!,
+        evidence: sampleRun.brief!.evidence.map((e, i) => ({
+          ...e,
+          credit: i === 0 ? null : credit,
+          permissionPending: i > 0,
+        })),
+      },
+    };
+    const p = planBrief(run, '2026-11-27');
+    expect(p.sections.at(-1)).toEqual({ heading: 'Sources and credits', bullets: [credit] });
+    expect(p.evidence[1]!.meta).toContain('permission pending');
+    expect(p.evidence[1]!.meta).toContain(`Source: ${credit}`);
+    expect(p.evidence[0]!.meta).not.toContain('Source:');
   });
 
   it('an empty brief says so honestly', () => {
