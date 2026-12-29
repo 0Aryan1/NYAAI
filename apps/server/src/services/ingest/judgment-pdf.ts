@@ -283,6 +283,7 @@ async function writeChunks(
   // Hashes are unique per source: clear the old ones first, so a paragraph that moves cannot collide mid-way.
   if (old.length)
     await client.query("update chunks set content_hash = 'replacing:' || id where source_id = $1", [sourceId]);
+  const hashes = chunkHashes(chunks, (c) => c.header);
   const used = new Set<string>();
   let keptIds = 0;
   let keptRoles = 0;
@@ -309,7 +310,7 @@ async function writeChunks(
       court?.level ?? null,
       decidedOn,
       c.text,
-      sha256(`${c.header}\n${c.text}`),
+      hashes.get(c)!,
       c.ruleRole,
     ];
     if (m.id && prior) {
@@ -337,4 +338,23 @@ async function writeChunks(
   const removed = old.filter((o) => !used.has(o.id)).map((o) => o.id);
   if (removed.length) await client.query('delete from chunks where id = any($1::uuid[])', [removed]);
   return { keptIds, keptRoles, removed: removed.length };
+}
+
+/**
+ * Each chunk's content hash (unique within its source). A judgment can print the same item twice (a compensation
+ * table for two claimants, a committee's opinion for each prisoner): a repeat is told apart by its place.
+ */
+export function chunkHashes<C extends { seq: number; text: string }>(
+  chunks: C[],
+  header: (c: C) => string,
+): Map<C, string> {
+  const out = new Map<C, string>();
+  const seen = new Set<string>();
+  for (const c of chunks) {
+    let h = sha256(`${header(c)}\n${c.text}`);
+    if (seen.has(h)) h = sha256(`${header(c)}\n${c.text}\n#${c.seq}`);
+    seen.add(h);
+    out.set(c, h);
+  }
+  return out;
 }

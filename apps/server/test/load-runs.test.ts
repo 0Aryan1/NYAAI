@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { errorCode } from '../src/services/ingest/runs.ts';
 import { jobOutcome } from '../src/jobs/ingest.ts';
 import { JobTimeoutError } from '../src/jobs/deadline.ts';
+import { chunkHashes } from '../src/services/ingest/judgment-pdf.ts';
 
 describe('errorCode', () => {
   it('keeps a code the error names, else its HTTP status, else its kind', () => {
@@ -38,5 +39,19 @@ describe('jobOutcome', () => {
       outcome: 'duplicate',
       skipped: true,
     });
+  });
+});
+
+describe('chunkHashes', () => {
+  it('tells a repeated paragraph apart by its place (a table printed twice in one judgment)', () => {
+    const chunks = [
+      { seq: 1, header: 'X › para 6', text: '6. Loss of Amenities of Life 1,00,000/-' },
+      { seq: 2, header: 'X › para 7', text: '7. Other text' },
+      { seq: 3, header: 'X › para 6', text: '6. Loss of Amenities of Life 1,00,000/-' },
+    ];
+    const h = chunkHashes(chunks, (c) => c.header);
+    expect(new Set(h.values()).size).toBe(3);
+    // The first copy keeps the plain hash, so judgments loaded before keep theirs.
+    expect(h.get(chunks[0]!)).toBe(chunkHashes([chunks[0]!], (c) => c.header).get(chunks[0]!));
   });
 });

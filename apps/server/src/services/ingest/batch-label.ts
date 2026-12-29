@@ -92,11 +92,19 @@ export interface CollectResult {
 }
 
 /** Checks every batch still waiting; applies the answers of those that ended. Safe to run again at any time. */
-export async function collectBatches(db: Db, gateway: BatchGateway, usage: UsageSink): Promise<CollectResult[]> {
+export async function collectBatches(
+  db: Db,
+  gateway: BatchGateway,
+  usage: UsageSink,
+  /** Only these batches (ai_batches ids). Tests pass their own: a stand-in service must never touch a real batch. */
+  opts: { batchIds?: string[] } = {},
+): Promise<CollectResult[]> {
   const open = (
     await db.query<{ id: string; external_id: string }>(
-      "select id, external_id from ai_batches where provider = 'anthropic' and status = 'submitted' and prompt_id = $1 order by submitted_at",
-      [PROMPT.id],
+      `select id, external_id from ai_batches
+        where provider = 'anthropic' and status = 'submitted' and prompt_id = $1 and ($2::uuid[] is null or id = any($2))
+        order by submitted_at`,
+      [PROMPT.id, opts.batchIds ?? null],
     )
   ).rows;
   const out: CollectResult[] = [];

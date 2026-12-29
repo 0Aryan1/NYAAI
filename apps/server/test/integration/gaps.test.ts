@@ -432,7 +432,8 @@ describe.skipIf(!up)('library gaps and trusted-source lookup (integration)', () 
       .send({ email: `ed-${tag}@gt.test` })
       .expect(204);
     const csrf = csrfFrom(login);
-    const list = await agent.get('/api/v1/library/judgments').expect(200);
+    // The list comes a page at a time: find this test's judgments by their tag, as the editor would by name.
+    const list = await agent.get('/api/v1/library/judgments').query({ q: w }).expect(200);
     expect(list.body.judgments.find((x: { id: string }) => x.id === second)).toMatchObject({ maybeSame: true });
     const detail = await agent.get(`/api/v1/library/judgments/${second}`).expect(200);
     expect(detail.body.maybeSameAs).toMatchObject({

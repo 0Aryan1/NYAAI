@@ -248,7 +248,7 @@ See [BRD §12](specs/BRD.md). Copy items here as they become actionable.
 - [ ] (Owner) Send each permission's exact credit wording and the letter's date: Law Commission, CLPR (Debates), IBBI, and each journal by name (permission granted to CNLU, recorded 2026-12-29; then `pnpm library terms --grant <key> --credit "…" --ref "…"`)
 - [ ] (Owner) Read the terms of India Code, the Legislative Department and Indian Kanoon's API, and record them (`pnpm library terms`)
 - [x] Find why `gaps.test.ts` failed once in seven full test runs (2026-12-29: a random tag read as the Act's year; fixed in step 9)
-- [ ] Find why `gaps.test.ts` ("one case, one source … a maybe is asked") failed once in about ten full test runs on 2026-12-29 after the step 9 fix (not reproduced in nine more runs; it calls the lookup directly, not code step 12 changed)
+- [x] Find why `gaps.test.ts` ("one case, one source … a maybe is asked") failed once in about ten full test runs on 2026-12-29 (2026-12-30: it looked for its judgment on the first page of a list sorted by title; it now searches by its tag) after the step 9 fix (not reproduced in nine more runs; it calls the lookup directly, not code step 12 changed)
 - [ ] After resuming: run `pnpm library:copy` again, so the pilot receives the official copies it never got (see memory.md, 2026-12-29)
 - [ ] Uptime alert on `https://<API_HOST>/api/v1/health/live` (a free monitor, email on failure)
 - [x] After go-live: `PROXY_SECRET` replaced (2026-12-02; Pages and Caddy); Redis Cloud's allow list and TLS need a paid plan, accepted for the pilot
@@ -275,8 +275,9 @@ Agreed order. After every step the updated plan is shown to the owner.
 - [x] Before 14: the free paragraph rules made safer (2026-12-30: quotations and the history of the case are never a holding; `pnpm library label-eval --rules`, free: 25 of 27 as the editor, 0 dangerous; 2 new tests)
 - [x] Two keys for "the court's own holding" (2026-12-30: migration 0033 `chunks.rule_role`; the rules' holding needs the labeller to agree; the 573 holdings in unchecked judgments set to "not sure" for a second key; 2 new tests)
 - [x] Ask the labeller again for the second key (2026-12-30: 1,387 paragraphs of 71 judgments in one batch, US$0.057: of the 573 old holdings, 448 got the second key (242 holding, 206 discussion) and 125 stay "not sure"; 86 of the 814 older "not sure" paragraphs placed)
-- [ ] 14. Load one recent year of eSCR (782 judgments in 2024; 29 catalogue disagreements will wait for the editor) (needs credits)
-- [ ] 15. Measure cost, time, size and label quality; report in a table
+- [x] 14. Load one recent year of eSCR (2026-12-30: 780 of 782 judgments of 2024 loaded, 2 already held; 750 live, 30 for the editor; 31,047 paragraphs, 17% not sure; 107 min of Voyage indexing; Claude US$1.05, Voyage from the free tokens; repeated paragraphs, a test that touched a real batch, and the gaps.test paging failure fixed)
+- [ ] (Library editor) Check the 30 judgments of 2024 waiting for her: 29 where the catalogue and the PDF disagree ("Check the citation") and 1 scan; and the 5 open duplicate questions
+- [ ] 15. Measure cost, time, size and label quality; report in a table. Also: do not re-send paragraphs the labeller already answered "not sure" with the current prompt; Voyage requests side by side; check opinion splitting (Bilkis Bano, Vijay Dixit)
 - [ ] 16. (Owner) Decide whether to go ahead
 - [ ] 17. Stage 3: law versions with in-force dates; load the Company Law Acts
 - [ ] 18. New source types: Debates, Law Commission and committee reports

@@ -15,6 +15,7 @@ import type { Kanoon } from '../kanoon/index.ts';
 import type { Storage } from '../storage/index.ts';
 import type { UsageSink } from '../usage/index.ts';
 import { finishSource, type FinishDeps, type FinishResult } from './finish.ts';
+import { chunkHashes } from './judgment-pdf.ts';
 import { sha256 } from '../../lib/hash.ts';
 
 export interface KanoonIngestDeps extends FinishDeps {
@@ -174,9 +175,12 @@ export async function ingestKanoonJudgment(
       )
     ).rows[0]!.id;
     await client.query('delete from chunks where source_id = $1', [sourceId]);
+    // The splitter built headers from Kanoon's possibly shortened title; use the checked full name.
+    const headerOf = (c: (typeof split.chunks)[number]) =>
+      c.header.replace(/^.*? › /, `${base} › `).replace(/^[^›]*\(\d{4}\)$/, base);
+    const hashes = chunkHashes(split.chunks, headerOf);
     for (const c of split.chunks) {
-      // The splitter built headers from Kanoon's possibly shortened title; use the checked full name.
-      const header = c.header.replace(/^.*? › /, `${base} › `).replace(/^[^›]*\(\d{4}\)$/, base);
+      const header = headerOf(c);
       await client.query(
         `insert into chunks (college_id, owner_id, visibility, source_id, seq, kind, header, para_no, para_no_source, page_no,
                              opinion, judge, para_role, court, court_level, decided_on, source_type, text, content_hash, status, rule_role)
@@ -196,7 +200,7 @@ export async function ingestKanoonJudgment(
           court?.level ?? null,
           input.decidedOn,
           c.text,
-          sha256(`${header}\n${c.text}`),
+          hashes.get(c)!,
           c.ruleRole,
         ],
       );

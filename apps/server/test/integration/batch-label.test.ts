@@ -124,7 +124,7 @@ describe.skipIf(!dbReady)('the labeller as a batch (integration)', () => {
     f.answerWith(() => {
       throw new Error('not yet');
     });
-    expect(await collectBatches(library, f.gateway, async () => {})).toEqual(
+    expect(await collectBatches(library, f.gateway, async () => {}, { batchIds: [sent.batchId!] })).toEqual(
       expect.arrayContaining([expect.objectContaining({ batchId: sent.batchId, state: 'waiting' })]),
     );
     expect(await roles(a)).toEqual(['unknown', 'unknown', 'unknown']);
@@ -144,7 +144,9 @@ describe.skipIf(!dbReady)('the labeller as a batch (integration)', () => {
         ],
       },
     }));
-    const done = (await collectBatches(library, f.gateway, async () => {})).find((r) => r.batchId === sent.batchId);
+    const done = (await collectBatches(library, f.gateway, async () => {}, { batchIds: [sent.batchId!] })).find(
+      (r) => r.batchId === sent.batchId,
+    );
     expect(done).toMatchObject({ state: 'applied', placed: 2, stillUnsure: 1, failed: 0, costMicroUsd: 40 });
     expect(await roles(a)).toEqual(['holding', 'facts', 'unknown']);
     expect(await roles(checked)).toEqual(['unknown', 'unknown', 'unknown']);
@@ -154,9 +156,11 @@ describe.skipIf(!dbReady)('the labeller as a batch (integration)', () => {
     ).toEqual([{ status: 'applied', cost: 40 }]);
 
     // Collecting again finds nothing waiting for this batch.
-    expect((await collectBatches(library, f.gateway, async () => {})).some((r) => r.batchId === sent.batchId)).toBe(
-      false,
-    );
+    expect(
+      (await collectBatches(library, f.gateway, async () => {}, { batchIds: [sent.batchId!] })).some(
+        (r) => r.batchId === sent.batchId,
+      ),
+    ).toBe(false);
   });
 
   it('needs the labeller to agree before a paragraph the rules guessed is the holding (two keys)', async () => {
@@ -178,7 +182,9 @@ describe.skipIf(!dbReady)('the labeller as a batch (integration)', () => {
         ],
       },
     }));
-    const done = (await collectBatches(library, f.gateway, async () => {})).find((r) => r.batchId === sent.batchId);
+    const done = (await collectBatches(library, f.gateway, async () => {}, { batchIds: [sent.batchId!] })).find(
+      (r) => r.batchId === sent.batchId,
+    );
     expect(done).toMatchObject({ state: 'applied', placed: 2, stillUnsure: 1 });
     expect(await roles(j)).toEqual(['holding', 'unknown', 'discussion']);
   });
@@ -195,7 +201,9 @@ describe.skipIf(!dbReady)('the labeller as a batch (integration)', () => {
       detail: 'expired',
       costMicroUsd: 0,
     }));
-    const done = (await collectBatches(library, f.gateway, async () => {})).find((r) => r.batchId === sent.batchId);
+    const done = (await collectBatches(library, f.gateway, async () => {}, { batchIds: [sent.batchId!] })).find(
+      (r) => r.batchId === sent.batchId,
+    );
     expect(done).toMatchObject({ state: 'applied', placed: 0, failed: 1 });
     expect(
       (await owner.query('select status, detail from ai_batch_items where batch_id = $1', [sent.batchId])).rows,
