@@ -247,3 +247,32 @@ See [BRD §12](specs/BRD.md). Copy items here as they become actionable.
 - [ ] Resume the pilot: Neon upgraded or reset on 2027-01-01, then `deploy.sh` on the server; sign-in checked
 - [ ] Uptime alert on `https://<API_HOST>/api/v1/health/live` (a free monitor, email on failure)
 - [x] After go-live: `PROXY_SECRET` replaced (2026-12-02; Pages and Caddy); Redis Cloud's allow list and TLS need a paid plan, accepted for the pilot
+
+## Library plan (2026-12-28: Company Law + Constitutional Law, research first; see memory.md)
+
+Agreed order. After every step the updated plan is shown to the owner.
+
+- [x] 0. Local setup started (`pnpm db:up`)
+- [ ] 1. (Owner) Add US$5 to Anthropic; check Voyage's free tokens and add a card
+- [x] 2. Library plan recorded in memory.md (commit fd1c6ca)
+- [x] 3. Stage 0: survey every planned source (`docs/library-sources.md`)
+- [x] 4. Stage 0: design one standard format (`docs/library-format.md`, 2026-12-29); two open questions for the owner at its end
+- [ ] 5. Stage 1: build the format (one additive migration, Zod `details` schemas) and move today's sources onto it
+- [ ] 6. Duplicate check across all sources
+- [ ] 7. Citations and identifiers in one standard form (`source_identifiers`, `work_key`, `unit_key`)
+- [ ] 8. Source credit and licence on every document
+- [ ] 9. Trust rules per kind of source (`authority`; claim types `history` and `opinion`; C6/C7), before any aid or paper reaches teachers
+- [ ] 10. Batch AI for library jobs (Claude and Voyage)
+- [ ] 11. Better labelling; relabel the 1,332 "not sure" paragraphs (needs credits, step 1)
+- [ ] 12. Status, retry, cost and quality tracking for every load (`ingest_runs`)
+- [ ] 13. Stage 2: the eSCR adapter
+- [ ] 14. Load one recent year of eSCR (~500 judgments) (needs credits)
+- [ ] 15. Measure cost, time, size and label quality; report in a table
+- [ ] 16. (Owner) Decide whether to go ahead
+- [ ] 17. Stage 3: law versions with in-force dates; load the Company Law Acts
+- [ ] 18. New source types: Debates, Law Commission and committee reports
+- [ ] 19. Citation map (which case cites which, and how), expert-confirmed
+- [ ] 20. Subject completeness screen
+- [ ] 21. Full eSCR load (~35,000) and a bigger database (budget)
+- [ ] 22. Stage 4: copy a chosen slice to Neon; pilot site back online (Neon resumed)
+- [ ] 23. Stage 5: rebuild the research engine on the new library
