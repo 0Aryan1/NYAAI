@@ -1103,11 +1103,12 @@ export const chunks = pgTable("chunks", {
 	index("chunks_court_date").using("btree", table.courtLevel.asc().nullsLast().op("text_ops"), table.court.asc().nullsLast().op("date_ops"), table.decidedOn.asc().nullsLast().op("text_ops")),
 	index("chunks_embedding_hnsw").using("hnsw", table.embedding.asc().nullsLast().op("vector_cosine_ops")).with({m: "16",ef_construction: "64"}),
 	index("chunks_parent").using("btree", table.parentId.asc().nullsLast().op("uuid_ops")),
-	index("chunks_privacy").using("btree", table.collegeId.asc().nullsLast().op("uuid_ops"), table.visibility.asc().nullsLast().op("enum_ops"), table.ownerId.asc().nullsLast().op("uuid_ops"), table.status.asc().nullsLast().op("uuid_ops")),
+	index("chunks_privacy").using("btree", table.collegeId.asc().nullsLast().op("enum_ops"), table.visibility.asc().nullsLast().op("enum_ops"), table.ownerId.asc().nullsLast().op("uuid_ops"), table.status.asc().nullsLast().op("uuid_ops")),
 	index("chunks_source_seq").using("btree", table.sourceId.asc().nullsLast().op("int4_ops"), table.seq.asc().nullsLast().op("uuid_ops")),
+	index("chunks_text_key").using("btree", sql`text_key(text)`).where(sql`(length(text) >= 80)`),
 	index("chunks_tsv_gin").using("gin", table.tsv.asc().nullsLast().op("tsvector_ops")),
 	index("chunks_unit_key").using("btree", table.unitKey.asc().nullsLast().op("text_ops"), table.validFrom.asc().nullsLast().op("text_ops")).where(sql`(unit_key IS NOT NULL)`),
-	index("chunks_validity").using("btree", table.lawStatus.asc().nullsLast().op("enum_ops"), table.validFrom.asc().nullsLast().op("enum_ops"), table.validTo.asc().nullsLast().op("date_ops")),
+	index("chunks_validity").using("btree", table.lawStatus.asc().nullsLast().op("date_ops"), table.validFrom.asc().nullsLast().op("date_ops"), table.validTo.asc().nullsLast().op("enum_ops")),
 	foreignKey({
 			columns: [table.sourceId],
 			foreignColumns: [sources.id],
@@ -1213,6 +1214,50 @@ export const ingestRuns = pgTable("ingest_runs", {
 	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"] }),
 	pgPolicy("runs_editor", { as: "permissive", for: "select", to: ["nyaai_app"] }),
 	check("ingest_runs_status_check", sql`status = ANY (ARRAY['running'::text, 'done'::text, 'partial'::text, 'failed'::text])`),
+]);
+
+export const duplicatePairs = pgTable("duplicate_pairs", {
+	id: uuid().defaultRandom().primaryKey().notNull(),
+	collegeId: uuid("college_id").default(sql`global_college()`).notNull(),
+	keepId: uuid("keep_id").notNull(),
+	otherId: uuid("other_id").notNull(),
+	signals: text().array().notNull(),
+	overlap: numeric({ precision: 4, scale:  3 }),
+	verdict: text().default('open').notNull(),
+	foundAt: timestamp("found_at", { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+	decidedBy: uuid("decided_by"),
+	decidedAt: timestamp("decided_at", { withTimezone: true, mode: 'string' }),
+}, (table) => [
+	index("duplicate_pairs_other").using("btree", table.otherId.asc().nullsLast().op("uuid_ops")).where(sql`(verdict = 'open'::text)`),
+	uniqueIndex("duplicate_pairs_pair").using("btree", sql`LEAST(keep_id, other_id)`, sql`GREATEST(keep_id, other_id)`),
+	foreignKey({
+			columns: [table.collegeId],
+			foreignColumns: [colleges.id],
+			name: "duplicate_pairs_college_id_fkey"
+		}),
+	foreignKey({
+			columns: [table.keepId],
+			foreignColumns: [sources.id],
+			name: "duplicate_pairs_keep_id_fkey"
+		}).onDelete("cascade"),
+	foreignKey({
+			columns: [table.otherId],
+			foreignColumns: [sources.id],
+			name: "duplicate_pairs_other_id_fkey"
+		}).onDelete("cascade"),
+	foreignKey({
+			columns: [table.decidedBy],
+			foreignColumns: [users.id],
+			name: "duplicate_pairs_decided_by_fkey"
+		}).onDelete("set null"),
+	pgPolicy("pairs_editor_add", { as: "permissive", for: "insert", to: ["nyaai_app"], withCheck: sql`(app_role() = 'library_editor'::text)`  }),
+	pgPolicy("pairs_editor_read", { as: "permissive", for: "select", to: ["nyaai_app"] }),
+	pgPolicy("pairs_editor_answer", { as: "permissive", for: "update", to: ["nyaai_app"] }),
+	pgPolicy("pairs_library", { as: "permissive", for: "all", to: ["nyaai_library"] }),
+	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"] }),
+	check("duplicate_pairs_signals_check", sql`signals <@ ARRAY['same_file'::text, 'same_text'::text, 'same_citation'::text, 'same_parties_date'::text, 'same_parties'::text, 'same_act'::text, 'same_title_date'::text, 'editor'::text]`),
+	check("duplicate_pairs_verdict_check", sql`verdict = ANY (ARRAY['open'::text, 'same'::text, 'different'::text])`),
+	check("duplicate_pairs_check", sql`keep_id <> other_id`),
 ]);
 
 export const lawMappingItems = pgTable("law_mapping_items", {

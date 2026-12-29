@@ -108,6 +108,16 @@ const tables: Table[] = [
     keepIf: 'exists (select 1 from sources s where s.id = x.from_source)',
   },
   {
+    // The duplicate check's pairs and the editor's answers (0026), so the pilot is not asked again. decided_by is a
+    // local person.
+    name: 'duplicate_pairs',
+    where: G,
+    order: 't.id',
+    nullCols: ['decided_by'],
+    keepIf: `exists (select 1 from sources s where s.id = x.keep_id)
+        and exists (select 1 from sources s where s.id = x.other_id)`,
+  },
+  {
     name: 'concept_links',
     where: `exists (select 1 from legal_concepts c where c.id = t.concept_id and c.college_id = $1)
         and exists (select 1 from sources s where s.id = t.source_id and s.college_id = $1)`,

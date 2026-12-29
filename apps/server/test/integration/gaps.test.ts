@@ -437,6 +437,8 @@ describe.skipIf(!up)('library gaps and trusted-source lookup (integration)', () 
       id: held,
       title: `Pelican Herd v. Harbour Board ${w}`,
       decidedOn: '1998-05-05',
+      // Found twice: by the load's duplicate check (the fake serves the same text) and by the lookup (0026).
+      reasons: expect.arrayContaining(['the same parties']),
     });
     await agent.post(`/api/v1/library/judgments/${second}/approve`).set('x-csrf-token', csrf).expect(400);
     await agent
@@ -448,6 +450,10 @@ describe.skipIf(!up)('library gaps and trusted-source lookup (integration)', () 
       status: 'retired',
       maybe_same_as: null,
     });
+    expect(
+      (await owner.query('select verdict from duplicate_pairs where keep_id = $1 and other_id = $2', [held, second]))
+        .rows,
+    ).toEqual([{ verdict: 'same' }]);
     expect(
       (await owner.query("select count(*)::int n from chunks where source_id = $1 and status <> 'retired'", [second]))
         .rows[0].n,

@@ -29,6 +29,10 @@
  *   pnpm library link-cases --file <pack.json> [--dry]
  *                                             link each leading case to its topics (from the pack's note on it:
  *                                             sections and topic names; or the topics the pack names); unconfirmed
+ *   pnpm library duplicates [--source <uuid>] [--dry]
+ *                                             the duplicate check over the whole library (or one source): the same
+ *                                             file, paragraphs, citation, parties and date, or Act; each possible
+ *                                             second copy is put to the editor on the review screen, never merged
  *   pnpm library relink [--dry]             keep the Kanoon link of each official copy that replaced a Kanoon text
  *                                             (from the Kanoon file still in storage; nothing fetched), so a lookup
  *                                             never loads the same case again
@@ -48,6 +52,7 @@ import {
   pickEscrByDate,
   pickEscrRecord,
   sameAct,
+  signalText,
   splitJudgment,
   titleQuery,
   type EscrRecord,
@@ -73,6 +78,7 @@ import { finishSource, relabelSource } from '../src/services/ingest/finish.ts';
 import { heldJudgments, ingestKanoonJudgment, kanoonUrl } from '../src/services/ingest/kanoon.ts';
 import { loadIndiaCodeAct } from '../src/services/ingest/india-code.ts';
 import { ingestSource } from '../src/services/ingest/source.ts';
+import { findDuplicates, recordDuplicates } from '../src/services/ingest/duplicates.ts';
 import { createGapLookup, searchWithLookup, type TenantRunner } from '../src/services/lookup/index.ts';
 
 const [command, ...rest] = process.argv.slice(2);
@@ -550,6 +556,29 @@ try {
     console.log(
       `${keys.length} Kanoon file(s) no source uses; ${values.dry ? 'dry run, nothing written' : `${linked} link(s) kept as copies`}.`,
     );
+  } else if (command === 'duplicates') {
+    // Library step 6 (0026): every pair of works the library may hold twice, by file, paragraphs, citation, parties
+    // and date, or Act. Each open pair is put to the editor (review screen); nothing is merged. --dry lists only.
+    const pairs = await findDuplicates(library, { sourceId: values.source?.[0] });
+    const titles = new Map(
+      (
+        await library.query<{ id: string; title: string; status: string; origin: string }>(
+          'select id, title, status::text, origin::text from sources where id = any($1::uuid[])',
+          [pairs.flatMap((p) => [p.keepId, p.otherId])],
+        )
+      ).rows.map((r) => [r.id, `${r.title} [${r.origin}, ${r.status}]`]),
+    );
+    for (const p of pairs)
+      console.log(
+        `  keep   ${titles.get(p.keepId)} ${p.keepId}\n  ask on ${titles.get(p.otherId)} ${p.otherId}\n         found by: ${p.signals.map((x) => signalText(x, p.overlap)).join('; ')}`,
+      );
+    if (values.dry) console.log(`${pairs.length} possible duplicate pair(s); dry run, nothing written.`);
+    else {
+      const r = await recordDuplicates(library, pairs);
+      console.log(
+        `${pairs.length} possible duplicate pair(s): ${r.added} new, ${r.updated} with a new signal, ${r.answered} already answered by the editor; ${r.asked} question(s) now on the review screen.`,
+      );
+    }
   } else if (command === 'pack') {
     if (!values.file) throw new Error('pack needs --file <pack.json>');
     const file = path.resolve(process.env.INIT_CWD ?? process.cwd(), values.file);
@@ -707,7 +736,7 @@ try {
     }
   } else {
     console.error(
-      'Usage: pnpm library finish (--all | --source <id>) | relabel (--all | --source <id>) | kanoon --tid <n> | gaps [--state …] | lookup (--question "…" [--as <email>] | --gap <id>) | pack --file <pack.json> [--only acts|cases] [--dry] | official [--source <id>] [--dry]',
+      'Usage: pnpm library finish (--all | --source <id>) | relabel (--all | --source <id>) | kanoon --tid <n> | gaps [--state …] | lookup (--question "…" [--as <email>] | --gap <id>) | pack --file <pack.json> [--only acts|cases] [--dry] | official [--source <id>] [--dry] | duplicates [--source <id>] [--dry]',
     );
     process.exitCode = 1;
   }

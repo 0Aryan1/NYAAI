@@ -259,7 +259,7 @@ Agreed order. After every step the updated plan is shown to the owner.
 - [x] 3. Stage 0: survey every planned source (`docs/library-sources.md`)
 - [x] 4. Stage 0: design one standard format (`docs/library-format.md`, 2026-12-29); two open questions for the owner at its end
 - [x] 5. Stage 1: build the format and move today's sources onto it (2026-12-29: migrations 0024–0025, triggers fill the new fields for every existing writer, Zod `details` schemas in `packages/shared`, `library:copy` carries copies, identifiers and links; 13 new tests)
-- [ ] 6. Duplicate check across all sources
+- [x] 6. Duplicate check across all sources (2026-12-29: migration 0026 `duplicate_pairs`; six signals; runs after every load and as `pnpm library duplicates`; the editor's answer is kept; 2 real duplicates found locally; 12 new tests)
 - [ ] 7. Citations and identifiers in one standard form (`source_identifiers`, `work_key`, `unit_key`)
 - [ ] 8. Source credit and licence on every document
 - [ ] 9. Trust rules per kind of source (`authority`; claim types `history` and `opinion`; C6/C7), before any aid or paper reaches teachers

@@ -259,6 +259,13 @@ export function createGapLookup(deps: LookupDeps): GapLookup {
         });
         if (match?.kind === 'maybe' && match.held.sourceId !== r.sourceId) {
           await library.query('update sources set maybe_same_as = $2 where id = $1', [r.sourceId, match.held.sourceId]);
+          await library.query(
+            `insert into duplicate_pairs (keep_id, other_id, signals) values ($1, $2, '{same_parties}')
+             on conflict (least(keep_id, other_id), greatest(keep_id, other_id)) do update
+               set signals = array(select distinct unnest(duplicate_pairs.signals || excluded.signals) order by 1)
+               where duplicate_pairs.verdict = 'open'`,
+            [match.held.sourceId, r.sourceId],
+          );
         }
         return { ...r, maybeSameAs: match?.kind === 'maybe' ? match.held.title : null };
       }),

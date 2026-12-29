@@ -10,6 +10,7 @@
  * Runs as the editor (RLS).
  */
 import type pg from 'pg';
+import { signalText, type DuplicateSignal } from '@nyaai/legal';
 import type { CaseStatus, JudgmentTab, ReviewJudgment, ReviewJudgmentList, SetCaseStatus } from '@nyaai/shared';
 import { AppError } from '../../errors.ts';
 import { approveSourceChunks, judgmentParagraphs, retireSourceChunks } from './paragraphs.ts';
@@ -165,12 +166,17 @@ export async function getJudgment(c: pg.PoolClient, id: string): Promise<ReviewJ
       same_title: string | null;
       same_court: string | null;
       same_decided_on: Date | null;
+      same_signals: DuplicateSignal[] | null;
+      same_overlap: string | null;
       removed_note: string | null;
     }>(
       `select s.id, s.title, s.court, s.decided_on, s.url, s.status, s.roles_sampled, s.origin, s.citation, s.scanned, s.expires_at,
               ${REMOVED_NOTE} as removed_note,
-              m.id as same_id, m.title as same_title, m.court as same_court, m.decided_on as same_decided_on
+              m.id as same_id, m.title as same_title, m.court as same_court, m.decided_on as same_decided_on,
+              p.signals as same_signals, p.overlap as same_overlap
          from sources s left join sources m on m.id = s.maybe_same_as and m.status <> 'retired'
+         left join duplicate_pairs p on least(p.keep_id, p.other_id) = least(s.id, m.id)
+                                    and greatest(p.keep_id, p.other_id) = greatest(s.id, m.id)
         where s.id = $1 and s.type = 'judgment'`,
       [id],
     )
@@ -235,7 +241,15 @@ export async function getJudgment(c: pg.PoolClient, id: string): Promise<ReviewJ
       confirmedAt: h.confirmed_at.toISOString(),
     })),
     maybeSameAs: s.same_id
-      ? { id: s.same_id, title: s.same_title!, court: s.same_court, decidedOn: isoDate(s.same_decided_on) }
+      ? {
+          id: s.same_id,
+          title: s.same_title!,
+          court: s.same_court,
+          decidedOn: isoDate(s.same_decided_on),
+          reasons: (s.same_signals ?? ['same_parties'])
+            .filter((x) => x !== 'editor')
+            .map((x) => signalText(x, s.same_overlap === null ? null : Number(s.same_overlap))),
+        }
       : null,
     paragraphs: paragraphs.map((p) => ({
       chunkId: p.chunkId,
@@ -348,8 +362,23 @@ export async function answerSameCase(c: pg.PoolClient, id: string, same: boolean
     )
   ).rows[0];
   if (!s) throw new AppError('NOT_FOUND', 'That judgment has no open same-case question.');
+  // Her answer is kept on the pair (0026), so the duplicate check never asks it again.
+  await c.query(
+    `insert into duplicate_pairs (keep_id, other_id, signals, verdict, decided_by, decided_at)
+     values ($1, $2, '{editor}', $3, app_user(), now())
+     on conflict (least(keep_id, other_id), greatest(keep_id, other_id)) do update
+       set verdict = excluded.verdict, decided_by = excluded.decided_by, decided_at = excluded.decided_at`,
+    [s.keep, id, same ? 'same' : 'different'],
+  );
   if (!same) {
-    await c.query('update sources set maybe_same_as = null where id = $1', [id]);
+    // The next open question about this judgment, if the check found another possible copy.
+    await c.query(
+      `update sources set maybe_same_as = (
+         select p.keep_id from duplicate_pairs p join sources k on k.id = p.keep_id
+          where p.other_id = $1 and p.verdict = 'open' and k.status <> 'retired' order by p.found_at limit 1)
+        where id = $1`,
+      [id],
+    );
     return;
   }
   await c.query(

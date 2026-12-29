@@ -1,5 +1,5 @@
 import { relations } from "drizzle-orm/relations";
-import { colleges, inviteAllowlist, users, consents, templates, courses, lectures, slides, slideVersions, researchRuns, researchQuestions, evidenceItems, citations, legalConcepts, conceptLinks, sources, lectureInputs, coverageItems, courseUnits, ingestRuns, caseTreatments, uploads, teacherProfiles, libraryGaps, sourceCopies, chunks, sourceIdentifiers, sourceLinks, lawMappings, lawMappingItems, libraryGapAskers } from "./schema";
+import { colleges, inviteAllowlist, users, consents, templates, courses, lectures, slides, slideVersions, researchRuns, researchQuestions, evidenceItems, citations, legalConcepts, conceptLinks, sources, lectureInputs, coverageItems, courseUnits, ingestRuns, caseTreatments, uploads, teacherProfiles, libraryGaps, sourceCopies, chunks, sourceIdentifiers, sourceLinks, duplicatePairs, lawMappings, lawMappingItems, libraryGapAskers } from "./schema";
 
 export const inviteAllowlistRelations = relations(inviteAllowlist, ({one}) => ({
 	college: one(colleges, {
@@ -16,6 +16,7 @@ export const collegesRelations = relations(colleges, ({many}) => ({
 	inviteAllowlists: many(inviteAllowlist),
 	users: many(users),
 	libraryGaps: many(libraryGaps),
+	duplicatePairs: many(duplicatePairs),
 }));
 
 export const usersRelations = relations(users, ({one, many}) => ({
@@ -31,6 +32,7 @@ export const usersRelations = relations(users, ({one, many}) => ({
 	}),
 	teacherProfiles: many(teacherProfiles),
 	libraryGaps: many(libraryGaps),
+	duplicatePairs: many(duplicatePairs),
 	libraryGapAskers: many(libraryGapAskers),
 }));
 
@@ -185,6 +187,12 @@ export const sourcesRelations = relations(sources, ({one, many}) => ({
 	sourceLinks_toSource: many(sourceLinks, {
 		relationName: "sourceLinks_toSource_sources_id"
 	}),
+	duplicatePairs_keepId: many(duplicatePairs, {
+		relationName: "duplicatePairs_keepId_sources_id"
+	}),
+	duplicatePairs_otherId: many(duplicatePairs, {
+		relationName: "duplicatePairs_otherId_sources_id"
+	}),
 }));
 
 export const lectureInputsRelations = relations(lectureInputs, ({one}) => ({
@@ -327,6 +335,27 @@ export const sourceLinksRelations = relations(sourceLinks, ({one}) => ({
 		fields: [sourceLinks.toSource],
 		references: [sources.id],
 		relationName: "sourceLinks_toSource_sources_id"
+	}),
+}));
+
+export const duplicatePairsRelations = relations(duplicatePairs, ({one}) => ({
+	college: one(colleges, {
+		fields: [duplicatePairs.collegeId],
+		references: [colleges.id]
+	}),
+	source_keepId: one(sources, {
+		fields: [duplicatePairs.keepId],
+		references: [sources.id],
+		relationName: "duplicatePairs_keepId_sources_id"
+	}),
+	source_otherId: one(sources, {
+		fields: [duplicatePairs.otherId],
+		references: [sources.id],
+		relationName: "duplicatePairs_otherId_sources_id"
+	}),
+	user: one(users, {
+		fields: [duplicatePairs.decidedBy],
+		references: [users.id]
 	}),
 }));
 

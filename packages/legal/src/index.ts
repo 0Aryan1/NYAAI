@@ -20,3 +20,4 @@ export * from './same-case.ts';
 export * from './notes.ts';
 export * from './syllabus.ts';
 export * from './case-links.ts';
+export * from './duplicates.ts';

@@ -9,6 +9,8 @@
  *   children, so the parent is not embedded (it is still what the writer receives, LLD §7.5).
  * - Gate (LLD §6.6): required labels; official origin → live (plus a "sample this source" item for the library
  *   editor); Indian Kanoon → provisional ("not yet reviewed"); a chunk missing required labels → needs_review.
+ * - Duplicates (library step 6): the source is checked against the whole library; a possible second copy is put to
+ *   the editor (`duplicates.ts`).
  */
 import { randomBytes } from 'node:crypto';
 import type pg from 'pg';
@@ -20,6 +22,7 @@ import type { Voyage } from '../voyage/index.ts';
 import { toVector } from '../voyage/index.ts';
 import { skipOptionalStep } from '../../jobs/deadline.ts';
 import type { UsageSink } from '../usage/index.ts';
+import { checkDuplicates } from './duplicates.ts';
 
 const OFFICIAL = new Set(['india_code', 'egazette', 'court_site', 'admin']);
 const LABEL_BATCH_CHARS = 24_000;
@@ -170,6 +173,13 @@ export async function finishSource(sourceId: string, deps: FinishDeps): Promise<
         where not exists (select 1 from review_queue where ref_id = $2 and kind = $1 and state in ('open', 'in_progress'))`,
       [it.kind, sourceId, it.priority],
     );
+  }
+  // Is it a second copy of a work already held (the same file, paragraphs, citation, parties and date, or Act)? The
+  // editor is asked; nothing is merged. A failure here does not undo the load: `pnpm library duplicates` sweeps again.
+  try {
+    await checkDuplicates(library, { sourceId });
+  } catch (err) {
+    skipOptionalStep('The duplicate check', err);
   }
   await deps.progress?.(status === 'needs_review' ? 'needs_review' : 'live');
   return { labelled, embedded, needsReview, status };

@@ -260,3 +260,11 @@ reuses; its Law Commission and paper text are re-cut by the rules above before a
   `editorial`; subjects from linked topics (adr, property, contract, torts) and `constitutional`.
 - Fixed on the way: `source_copies` had no owner policy, so `pnpm library:copy` read none of its 77 rows and the pilot
   never received the official copies; it now copies them, with identifiers and links.
+
+## As built (step 6, migration 0026)
+
+The duplicate check compares every shared work, not removed or half-loaded, on six signals: the same file, the same
+paragraphs (half of the shorter work, word for word), a shared citation or identifier, the same parties on the same
+day, the same Act and year, and the same title and date. A pair is never merged: the live, official or older copy is
+kept, and the other gets `maybe_same_as` for the editor. `duplicate_pairs` records each pair, what found it and the
+editor's answer. It runs after every load and as `pnpm library duplicates`.

@@ -205,9 +205,18 @@ export const ReviewJudgment = z.object({
   caseStatus: CaseStatus,
   /** Every confirmed status, newest first. */
   statusHistory: z.array(CaseStatusEntry),
-  /** A judgment already in the library this may be the same case as (same parties; the date or court differs, or is unknown). */
+  /**
+   * A judgment already in the library this may be the same case as, and why it was found (plain words: "the same
+   * law-report citation", "100% of the paragraphs are word for word the same", "the same parties").
+   */
   maybeSameAs: z
-    .object({ id: z.uuid(), title: z.string(), court: z.string().nullable(), decidedOn: z.string().nullable() })
+    .object({
+      id: z.uuid(),
+      title: z.string(),
+      court: z.string().nullable(),
+      decidedOn: z.string().nullable(),
+      reasons: z.array(z.string()),
+    })
     .nullable(),
   paragraphs: z.array(
     z.object({

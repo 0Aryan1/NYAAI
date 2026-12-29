@@ -363,8 +363,9 @@ export function LibraryReviewPage() {
                   </button>
                   {[j.maybeSameAs.court, j.maybeSameAs.decidedOn].filter(Boolean).length > 0 &&
                     ` (${[j.maybeSameAs.court, j.maybeSameAs.decidedOn].filter(Boolean).join(', ')})`}
-                  , with the same parties. This one may be a second copy of it, or a different judgment in the same
-                  matter, such as an earlier order or a review. Compare the court and the date.
+                  . Found by: {j.maybeSameAs.reasons.join('; ') || 'the same parties'}. This one may be a second copy of
+                  it, or a different judgment in the same matter, such as an earlier order or a review. Compare the
+                  court, the date and the text.
                 </p>
                 <div className="mt-4 flex flex-wrap gap-2">
                   <Button disabled={sameCase.isPending} onClick={() => sameCase.mutate({ id: j.id, same: false })}>
