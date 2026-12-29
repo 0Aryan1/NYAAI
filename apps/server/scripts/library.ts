@@ -11,6 +11,8 @@
  *                                             answers arrive within 24 hours. Needs the Claude key with credits
  *   pnpm library batches                      check the batches still waiting and apply the answers of those that
  *                                             ended (safe to run again)
+ *   pnpm library label-eval                   score the labeller against the judgments whose labels the editor
+ *                                             checked (nothing changes; about US$0.02 a run)
  *   pnpm library kanoon --tid 1214064 [--tid …]   load judgments from Indian Kanoon (provisional, expiring)
  *   pnpm library gaps [--state waiting|all|open|…]   the library-gap list, most teachers first
  *   pnpm library lookup --question "…" [--as teacher.a@cnlu.ac.in]
@@ -96,6 +98,7 @@ import { ingestSource } from '../src/services/ingest/source.ts';
 import { findDuplicates, recordDuplicates } from '../src/services/ingest/duplicates.ts';
 import { assignIdentifiers } from '../src/services/ingest/identifiers.ts';
 import { collectBatches, submitLabelBatch } from '../src/services/ingest/batch-label.ts';
+import { scoreLabeller } from '../src/services/ingest/label-eval.ts';
 import type { IndiaCodeAct } from '../src/services/india-code/index.ts';
 import { createGapLookup, searchWithLookup, type TenantRunner } from '../src/services/lookup/index.ts';
 
@@ -115,6 +118,8 @@ const { values } = parseArgs({
     dry: { type: 'boolean' },
     acts: { type: 'boolean' },
     batch: { type: 'boolean' },
+    exclude: { type: 'string', multiple: true },
+    v1: { type: 'boolean' },
     grant: { type: 'string' },
     ref: { type: 'string' },
     credit: { type: 'string' },
@@ -218,6 +223,29 @@ try {
         ? `Sent ${r.paragraphs} "not sure" paragraph(s) of ${r.sources} judgment(s) in ${r.requests} request(s), batch ${r.batchId}. Run \`pnpm library batches\` to apply the answers (usually within an hour, at most 24).`
         : 'Nothing to send: no "not sure" paragraphs outside a batch already waiting.',
     );
+  } else if (command === 'label-eval') {
+    // Step 11: the labeller against the judgments whose labels the editor checked (nothing in the library changes).
+    if (!deps.gateway) throw new Error('label-eval needs ANTHROPIC_API_KEY (with credits): it asks the labeller');
+    const r = await scoreLabeller(library, deps.gateway, usage, { exclude: values.exclude, v1: values.v1 });
+    const pct = (n: number) => `${Math.round((100 * n) / Math.max(1, r.labelled))}%`;
+    console.log(
+      `labeller.roles v${r.promptVersion}: ${r.judgments} checked judgment(s), ${r.paragraphs} paragraph(s), ${r.labelled} with a role from the editor`,
+    );
+    console.log(`  same role as the editor: ${r.agree} (${pct(r.agree)})`);
+    console.log(`  "not sure" where she gave a role: ${r.unsure} (${pct(r.unsure)})`);
+    console.log(
+      `  DANGEROUS (facts, arguments or a lower court called the court's own): ${r.dangerous} (${pct(r.dangerous)})`,
+    );
+    const roles = ['facts', 'arguments', 'lower_court_summary', 'discussion', 'holding', 'unknown'];
+    console.log(`  editor / labeller    ${roles.map((x) => x.slice(0, 9).padStart(10)).join('')}`);
+    for (const g of roles)
+      console.log(`  ${g.padEnd(20)}${roles.map((x) => String(r.confusion[g]?.[x] ?? 0).padStart(10)).join('')}`);
+    console.log(`  cost US$${(r.costMicroUsd / 1e6).toFixed(4)}`);
+    if (values.dry === undefined && process.env.LABEL_EVAL_EXAMPLES)
+      for (const x of r.dangerousExamples)
+        console.log(
+          `\n  [editor: ${x.gold} / labeller: ${x.got}] ${x.title} ¶${x.paraNo ?? '?'}\n  ${x.text.replace(/\s+/g, ' ').slice(0, 400)}`,
+        );
   } else if (command === 'batches') {
     // Step 10: checks every batch still waiting and applies the answers of those that ended. Safe to run again.
     const batches = batchGatewayFrom(config);

@@ -257,7 +257,7 @@ See [BRD §12](specs/BRD.md). Copy items here as they become actionable.
 Agreed order. After every step the updated plan is shown to the owner.
 
 - [x] 0. Local setup started (`pnpm db:up`)
-- [ ] 1. (Owner) Add US$5 to Anthropic; check Voyage's free tokens and add a card
+- [ ] 1. (Owner) Add US$5 to Anthropic (done 2026-12-29, new key in `.env`); check Voyage's free tokens and add a card (still open)
 - [x] 2. Library plan recorded in memory.md (commit fd1c6ca)
 - [x] 3. Stage 0: survey every planned source (`docs/library-sources.md`)
 - [x] 4. Stage 0: design one standard format (`docs/library-format.md`, 2026-12-29); two open questions for the owner at its end
@@ -267,7 +267,8 @@ Agreed order. After every step the updated plan is shown to the owner.
 - [x] 8. Source credit and licence on every document (2026-12-29: migration 0027 `library_terms`; terms on every work and copy by trigger; credit and "permission pending" on screen and in downloads, a closing Sources and credits slide; blocked never searched; `pnpm library terms [--grant]`; 8 new tests)
 - [x] 9. Trust rules per kind of source (2026-12-29: C6 by `authority`; claim types `history` and `opinion` (migration 0029); named courts, issuers, bodies and authors; quote-only licences; C7 refuses record units; writer v8 with USE notes; 5 new tests)
 - [x] 10. Batch AI for library jobs (2026-12-29: Claude Message Batches in the gateway at half price; migration 0030 keeps batches and what each request covers; `pnpm library relabel --batch` and `pnpm library batches`; Voyage batches deferred while its free tokens last; 5 new tests)
-- [ ] 11. Better labelling; relabel the 1,332 "not sure" paragraphs (needs credits, step 1)
+- [x] 11. Better labelling; relabel the "not sure" paragraphs (2026-12-29: `pnpm library label-eval` scores the labeller against the editor's checked judgments; labeller v2 with the judgment's name and each paragraph's place, slightly safer; 1,254 paragraphs sent as one batch, answered in under 2 minutes: 440 placed, 814 still not sure, US$0.05)
+- [ ] (Library editor) Re-check the paragraph labels of BGS SGS Soma JV v. NHPC (2019): marked "Labels checked" on 2026-11-29, but paragraphs 2–65 are stored as facts though much of it is the court's reasoning; untick, fix, tick again (see memory.md, 2026-12-29)
 - [ ] 12. Status, retry, cost and quality tracking for every load (`ingest_runs`)
 - [ ] 13. Stage 2: the eSCR adapter (read the citation from the PDF's first page and send a disagreement with the metadata to the editor: the metadata gave 2024 INSC 4354 for 2024 INSC 435)
 - [ ] 14. Load one recent year of eSCR (~500 judgments) (needs credits)

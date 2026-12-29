@@ -12,7 +12,7 @@ import { PROMPTS } from '@nyaai/prompts';
 import type pg from 'pg';
 import type { BatchGateway } from '../llm-gateway/index.ts';
 import type { UsageSink } from '../usage/index.ts';
-import { LABEL_BATCH_CHARS, Labels, batchByChars, labelTask } from './finish.ts';
+import { LABEL_BATCH_CHARS, Labels, batchByChars, labelContext, labelTask } from './finish.ts';
 
 type Db = pg.Pool | pg.PoolClient;
 const PROMPT = PROMPTS['labeller.roles'];
@@ -45,10 +45,22 @@ export async function submitLabelBatch(
   // One request per source's group of paragraphs, so an answer never mixes judgments.
   const bySource = new Map<string, typeof paras>();
   for (const p of paras) bySource.set(p.source_id, [...(bySource.get(p.source_id) ?? []), p]);
-  const groups = [...bySource.values()].flatMap((ps) => batchByChars(ps, LABEL_BATCH_CHARS));
+  // Each request carries its judgment's name and where each paragraph sits (labeller v2), as online.
+  const groups: { ids: string[]; task: string }[] = [];
+  for (const [sourceId, ps] of bySource) {
+    const { ctx, at } = await labelContext(db, sourceId);
+    for (const g of batchByChars(ps, LABEL_BATCH_CHARS))
+      groups.push({
+        ids: g.map((p) => p.id),
+        task: labelTask(
+          g.map((p) => ({ id: p.id, text: p.text, ...at.get(p.id) })),
+          ctx,
+        ),
+      });
+  }
   const items = groups.map((g, i) => ({
     customId: `lbl-${i + 1}`,
-    request: { prompt: PROMPT, schema: Labels, task: labelTask(g) },
+    request: { prompt: PROMPT, schema: Labels, task: g.task },
   }));
   const sent = await gateway.submit(items);
   const batch = (
@@ -62,7 +74,7 @@ export async function submitLabelBatch(
     `insert into ai_batch_items (batch_id, custom_id, refs)
      select $1, x.custom_id, array(select jsonb_array_elements_text(x.refs)::uuid)
        from jsonb_to_recordset($2::jsonb) as x(custom_id text, refs jsonb)`,
-    [batch.id, JSON.stringify(items.map((it, i) => ({ custom_id: it.customId, refs: groups[i]!.map((p) => p.id) })))],
+    [batch.id, JSON.stringify(items.map((it, i) => ({ custom_id: it.customId, refs: groups[i]!.ids })))],
   );
   return { batchId: batch.id, paragraphs: paras.length, requests: items.length, sources: bySource.size };
 }

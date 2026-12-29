@@ -62,7 +62,7 @@ describe('LLM gateway (LLD §17.2)', () => {
       provider: 'anthropic',
       model: 'claude-haiku-5-5',
       promptId: 'labeller.roles',
-      promptVersion: '1',
+      promptVersion: PROMPTS['labeller.roles'].version,
       tier: 'light',
     });
     expect(g.usage[0]!.costMicroUsd).toBe(costMicroUsd('claude-haiku-5-5', usageBlock));

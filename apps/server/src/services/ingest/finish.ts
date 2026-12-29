@@ -121,7 +121,7 @@ export async function finishSource(sourceId: string, deps: FinishDeps): Promise<
   let labelled = 0;
   if (deps.gateway && unlabelled.length)
     try {
-      labelled = await labelParagraphs(unlabelled, { ...deps, gateway: deps.gateway });
+      labelled = await labelParagraphs(sourceId, unlabelled, { ...deps, gateway: deps.gateway });
     } catch (err) {
       skipOptionalStep('Labelling the paragraphs', err);
     }
@@ -197,13 +197,16 @@ export async function finishSource(sourceId: string, deps: FinishDeps): Promise<
 
 /** The labeller on these paragraphs; each one's role is written as soon as its batch is answered. */
 async function labelParagraphs(
+  sourceId: string,
   paragraphs: Pick<ChunkRow, 'id' | 'text' | 'para_role'>[],
   deps: { library: pg.Pool; gateway: Gateway; usage: UsageSink },
 ): Promise<number> {
   let labelled = 0;
+  const { ctx, at } = await labelContext(deps.library, sourceId);
   for (const batch of batchByChars(paragraphs, LABEL_BATCH_CHARS)) {
+    const asked = batch.map((c) => ({ id: c.id, text: c.text, ...at.get(c.id) }));
     const r = await deps.gateway.run(
-      { prompt: PROMPTS['labeller.roles'], schema: Labels, task: labelTask(batch) },
+      { prompt: PROMPTS['labeller.roles'], schema: Labels, task: labelTask(asked, ctx) },
       deps.usage,
     );
     const byId = new Map(r.data.labels.map((l) => [l.id, l.role]));
@@ -248,16 +251,71 @@ export async function relabelSource(
     )
   ).rows;
   if (!unsure.length) return { kind: 'skipped', reason: 'nothing_unsure' };
-  await labelParagraphs(unsure, deps);
+  await labelParagraphs(sourceId, unsure, deps);
   return { kind: 'relabelled', asked: unsure.length, placed: unsure.filter((c) => c.para_role !== 'unknown').length };
 }
 
-/** The labeller's task for some paragraphs, each fenced with its chunk id (shared by the online and batch paths). */
-export function labelTask(paragraphs: { id: string; text: string }[]): string {
+/** A paragraph as the labeller is asked about it: its chunk id and text, and where it sits when known. */
+export interface LabelParagraph {
+  id: string;
+  text: string;
+  paraNo?: string | null;
+  opinion?: string | null;
+  /** 1-based order among the judgment's paragraphs. */
+  position?: number;
+}
+
+export interface LabelContext {
+  title: string;
+  /** How many paragraphs the judgment has (headnotes aside). */
+  total: number;
+}
+
+/**
+ * Where each paragraph of a judgment sits (labeller v2, step 11): its order among the judgment's paragraphs, its
+ * number and its opinion, so the labeller can tell the opening narrative from the reasoning and the final order.
+ */
+export async function labelContext(
+  db: Pick<pg.Pool, 'query'>,
+  sourceId: string,
+): Promise<{ ctx: LabelContext; at: Map<string, Omit<LabelParagraph, 'id' | 'text'>> }> {
+  const s = (await db.query<{ title: string }>('select title from sources where id = $1', [sourceId])).rows[0];
+  const rows = (
+    await db.query<{ id: string; para_no: string | null; opinion: string | null }>(
+      "select id, para_no, opinion from chunks where source_id = $1 and kind <> 'headnote' order by seq",
+      [sourceId],
+    )
+  ).rows;
+  return {
+    ctx: { title: s?.title ?? '', total: rows.length },
+    at: new Map(rows.map((r, i) => [r.id, { position: i + 1, paraNo: r.para_no, opinion: r.opinion }])),
+  };
+}
+
+/**
+ * The labeller's task for some paragraphs of one judgment, each fenced with its chunk id and where it sits (shared by
+ * the online, batch and scoring paths, so what is scored is what runs).
+ */
+export function labelTask(paragraphs: LabelParagraph[], ctx?: LabelContext): string {
   const boundary = randomBytes(6).toString('hex');
-  return `Label each paragraph. Answer with one label per paragraph id.\n${paragraphs
-    .map((c) => fence(`paragraph id=${c.id}`, c.text.slice(0, LABEL_PARA_CHARS), boundary))
-    .join('\n')}`;
+  const where = (c: LabelParagraph) =>
+    [
+      c.position && ctx ? `position ${c.position} of ${ctx.total}` : null,
+      c.paraNo ? `para ${c.paraNo}` : null,
+      c.opinion && c.opinion !== 'majority' ? `${c.opinion.replace(/_/g, ' ')} opinion` : null,
+    ]
+      .filter(Boolean)
+      .join(' · ');
+  return [
+    ctx ? `Judgment: ${ctx.title.replace(/[\r\n]+/g, ' ').slice(0, 200)} (${ctx.total} paragraphs)` : null,
+    'Label each paragraph. Answer with one label per paragraph id.',
+    ...paragraphs.map((c) => {
+      const w = where(c);
+      return fence(`paragraph id=${c.id}${w ? ` · ${w}` : ''}`, c.text.slice(0, LABEL_PARA_CHARS), boundary);
+    }),
+  ]
+    .filter((x): x is string => x !== null)
+    .join('\n');
 }
 
 export function batchByChars<T extends { text: string }>(items: T[], maxChars: number): T[][] {
