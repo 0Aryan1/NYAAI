@@ -1281,6 +1281,43 @@ export const libraryTerms = pgTable("library_terms", {
 	pgPolicy("terms_read", { as: "permissive", for: "select", to: ["nyaai_app", "nyaai_worker"] }),
 ]);
 
+export const aiBatches = pgTable("ai_batches", {
+	id: uuid().defaultRandom().primaryKey().notNull(),
+	collegeId: uuid("college_id").default(sql`global_college()`).notNull(),
+	provider: text().notNull(),
+	externalId: text("external_id").notNull(),
+	promptId: text("prompt_id").notNull(),
+	promptVersion: text("prompt_version").notNull(),
+	model: text().notNull(),
+	status: text().default('submitted').notNull(),
+	requests: integer().notNull(),
+	succeeded: integer().default(0).notNull(),
+	failed: integer().default(0).notNull(),
+	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
+	costMicroUsd: bigint("cost_micro_usd", { mode: "number" }).default(0).notNull(),
+	submittedAt: timestamp("submitted_at", { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+	appliedAt: timestamp("applied_at", { withTimezone: true, mode: 'string' }),
+	loadRunId: uuid("load_run_id"),
+	note: text(),
+}, (table) => [
+	foreignKey({
+			columns: [table.collegeId],
+			foreignColumns: [colleges.id],
+			name: "ai_batches_college_id_fkey"
+		}),
+	foreignKey({
+			columns: [table.loadRunId],
+			foreignColumns: [ingestRuns.id],
+			name: "ai_batches_load_run_id_fkey"
+		}).onDelete("set null"),
+	unique("ai_batches_external_id_key").on(table.externalId),
+	pgPolicy("batches_editor", { as: "permissive", for: "select", to: ["nyaai_app"], using: sql`(app_role() = ANY (ARRAY['admin'::text, 'library_editor'::text]))` }),
+	pgPolicy("batches_library", { as: "permissive", for: "all", to: ["nyaai_library"] }),
+	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"] }),
+	check("ai_batches_status_check", sql`status = ANY (ARRAY['submitted'::text, 'applied'::text, 'failed'::text])`),
+	check("ai_batches_provider_check", sql`provider = ANY (ARRAY['anthropic'::text, 'voyage'::text])`),
+]);
+
 export const lawMappingItems = pgTable("law_mapping_items", {
 	mappingId: uuid("mapping_id").notNull(),
 	side: text().notNull(),
@@ -1317,6 +1354,26 @@ export const libraryGapAskers = pgTable("library_gap_askers", {
 		}).onDelete("cascade"),
 	primaryKey({ columns: [table.gapId, table.ownerId], name: "library_gap_askers_pkey"}),
 	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"], using: sql`true`, withCheck: sql`true`  }),
+]);
+
+export const aiBatchItems = pgTable("ai_batch_items", {
+	batchId: uuid("batch_id").notNull(),
+	customId: text("custom_id").notNull(),
+	refs: uuid().array().notNull(),
+	status: text().default('pending').notNull(),
+	detail: text(),
+}, (table) => [
+	index("ai_batch_items_pending").using("gin", table.refs.asc().nullsLast().op("array_ops")).where(sql`(status = 'pending'::text)`),
+	foreignKey({
+			columns: [table.batchId],
+			foreignColumns: [aiBatches.id],
+			name: "ai_batch_items_batch_id_fkey"
+		}).onDelete("cascade"),
+	primaryKey({ columns: [table.batchId, table.customId], name: "ai_batch_items_pkey"}),
+	pgPolicy("batch_items_editor", { as: "permissive", for: "select", to: ["nyaai_app"], using: sql`(app_role() = ANY (ARRAY['admin'::text, 'library_editor'::text]))` }),
+	pgPolicy("batch_items_library", { as: "permissive", for: "all", to: ["nyaai_library"] }),
+	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"] }),
+	check("ai_batch_items_status_check", sql`status = ANY (ARRAY['pending'::text, 'applied'::text, 'failed'::text])`),
 ]);
 export const caseStatusV = pgView("case_status_v", {	sourceId: uuid("source_id"),
 	status: text(),

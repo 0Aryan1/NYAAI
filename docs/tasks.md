@@ -266,7 +266,7 @@ Agreed order. After every step the updated plan is shown to the owner.
 - [x] 7. Citations and identifiers in one standard form (2026-12-29: `parseCitations`, `assignIdentifiers` on every load and `pnpm library identifiers [--acts]`; Act numbers from India Code; 91 of 95 works and 7,675 units addressed; an eSCR metadata error found and corrected from the PDF; 12 new tests)
 - [x] 8. Source credit and licence on every document (2026-12-29: migration 0027 `library_terms`; terms on every work and copy by trigger; credit and "permission pending" on screen and in downloads, a closing Sources and credits slide; blocked never searched; `pnpm library terms [--grant]`; 8 new tests)
 - [x] 9. Trust rules per kind of source (2026-12-29: C6 by `authority`; claim types `history` and `opinion` (migration 0029); named courts, issuers, bodies and authors; quote-only licences; C7 refuses record units; writer v8 with USE notes; 5 new tests)
-- [ ] 10. Batch AI for library jobs (Claude and Voyage)
+- [x] 10. Batch AI for library jobs (2026-12-29: Claude Message Batches in the gateway at half price; migration 0030 keeps batches and what each request covers; `pnpm library relabel --batch` and `pnpm library batches`; Voyage batches deferred while its free tokens last; 5 new tests)
 - [ ] 11. Better labelling; relabel the 1,332 "not sure" paragraphs (needs credits, step 1)
 - [ ] 12. Status, retry, cost and quality tracking for every load (`ingest_runs`)
 - [ ] 13. Stage 2: the eSCR adapter (read the citation from the PDF's first page and send a disagreement with the metadata to the editor: the metadata gave 2024 INSC 4354 for 2024 INSC 435)

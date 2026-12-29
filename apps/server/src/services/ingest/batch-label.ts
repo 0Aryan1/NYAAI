@@ -1,0 +1,154 @@
+/**
+ * The labeller as a batch (library plan step 10; migration 0030): judgment paragraphs left "not sure" ('unknown') are
+ * sent to Claude's Message Batches API at half price, and the answers are applied when the batch ends, often within
+ * an hour, at most 24. For large loads (a year of eSCR, the 1,332 paragraphs of step 11): finish the sources without
+ * the labeller (they get 'unknown', the safe side), then send them here.
+ *
+ * Same rules as `relabelSource`: judgments only, never one whose labels the editor checked, only paragraphs still
+ * 'unknown', and an answer changes only the paragraphs its own request asked about. A paragraph already waiting in a
+ * batch is not sent again. Run as the library role.
+ */
+import { PROMPTS } from '@nyaai/prompts';
+import type pg from 'pg';
+import type { BatchGateway } from '../llm-gateway/index.ts';
+import type { UsageSink } from '../usage/index.ts';
+import { LABEL_BATCH_CHARS, Labels, batchByChars, labelTask } from './finish.ts';
+
+type Db = pg.Pool | pg.PoolClient;
+const PROMPT = PROMPTS['labeller.roles'];
+
+export interface SubmitResult {
+  batchId: string | null;
+  paragraphs: number;
+  requests: number;
+  sources: number;
+}
+
+/** Sends every "not sure" paragraph of these judgments (or all judgments) that is not already waiting in a batch. */
+export async function submitLabelBatch(
+  db: Db,
+  gateway: BatchGateway,
+  opts: { sourceIds?: string[]; loadRunId?: string } = {},
+): Promise<SubmitResult> {
+  const paras = (
+    await db.query<{ id: string; text: string; source_id: string }>(
+      `select c.id, c.text, c.source_id from chunks c join sources s on s.id = c.source_id
+        where s.type = 'judgment' and s.status <> 'retired' and not s.roles_sampled
+          and c.kind <> 'headnote' and c.para_role = 'unknown' and c.status <> 'retired'
+          and ($1::uuid[] is null or s.id = any($1::uuid[]))
+          and not exists (select 1 from ai_batch_items i where i.status = 'pending' and c.id = any(i.refs))
+        order by s.created_at, c.seq`,
+      [opts.sourceIds ?? null],
+    )
+  ).rows;
+  if (!paras.length) return { batchId: null, paragraphs: 0, requests: 0, sources: 0 };
+  // One request per source's group of paragraphs, so an answer never mixes judgments.
+  const bySource = new Map<string, typeof paras>();
+  for (const p of paras) bySource.set(p.source_id, [...(bySource.get(p.source_id) ?? []), p]);
+  const groups = [...bySource.values()].flatMap((ps) => batchByChars(ps, LABEL_BATCH_CHARS));
+  const items = groups.map((g, i) => ({
+    customId: `lbl-${i + 1}`,
+    request: { prompt: PROMPT, schema: Labels, task: labelTask(g) },
+  }));
+  const sent = await gateway.submit(items);
+  const batch = (
+    await db.query<{ id: string }>(
+      `insert into ai_batches (provider, external_id, prompt_id, prompt_version, model, requests, load_run_id)
+       values ('anthropic', $1, $2, $3, $4, $5, $6) returning id`,
+      [sent.id, PROMPT.id, PROMPT.version, sent.model, items.length, opts.loadRunId ?? null],
+    )
+  ).rows[0]!;
+  await db.query(
+    `insert into ai_batch_items (batch_id, custom_id, refs)
+     select $1, x.custom_id, array(select jsonb_array_elements_text(x.refs)::uuid)
+       from jsonb_to_recordset($2::jsonb) as x(custom_id text, refs jsonb)`,
+    [batch.id, JSON.stringify(items.map((it, i) => ({ custom_id: it.customId, refs: groups[i]!.map((p) => p.id) })))],
+  );
+  return { batchId: batch.id, paragraphs: paras.length, requests: items.length, sources: bySource.size };
+}
+
+export interface CollectResult {
+  batchId: string;
+  externalId: string;
+  state: 'waiting' | 'applied';
+  /** While waiting: requests still being processed. */
+  processing?: number;
+  placed?: number;
+  stillUnsure?: number;
+  failed?: number;
+  costMicroUsd?: number;
+}
+
+/** Checks every batch still waiting; applies the answers of those that ended. Safe to run again at any time. */
+export async function collectBatches(db: Db, gateway: BatchGateway, usage: UsageSink): Promise<CollectResult[]> {
+  const open = (
+    await db.query<{ id: string; external_id: string }>(
+      "select id, external_id from ai_batches where provider = 'anthropic' and status = 'submitted' and prompt_id = $1 order by submitted_at",
+      [PROMPT.id],
+    )
+  ).rows;
+  const out: CollectResult[] = [];
+  for (const b of open) {
+    const st = await gateway.status(b.external_id);
+    if (st.status !== 'ended') {
+      out.push({ batchId: b.id, externalId: b.external_id, state: 'waiting', processing: st.processing });
+      continue;
+    }
+    const refs = new Map(
+      (
+        await db.query<{ custom_id: string; refs: string[] }>(
+          "select custom_id, refs from ai_batch_items where batch_id = $1 and status = 'pending'",
+          [b.id],
+        )
+      ).rows.map((r) => [r.custom_id, new Set(r.refs)]),
+    );
+    let placed = 0,
+      unsure = 0,
+      failed = 0,
+      cost = 0;
+    for await (const r of gateway.results(b.external_id, Labels, { ...PROMPT }, usage)) {
+      cost += r.costMicroUsd;
+      const mine = refs.get(r.customId);
+      if (!mine) continue; // already applied (a second run), or not ours
+      if (r.kind === 'failed') {
+        failed++;
+        await db.query(
+          "update ai_batch_items set status = 'failed', detail = $3 where batch_id = $1 and custom_id = $2",
+          [b.id, r.customId, `${r.reason}: ${r.detail}`],
+        );
+        continue;
+      }
+      // Only the paragraphs this request asked about, still 'unknown', in a judgment the editor has not checked.
+      const answers = r.data.labels.filter((l) => mine.has(l.id) && l.role !== 'unknown');
+      if (answers.length) {
+        const u = await db.query(
+          `update chunks c set para_role = v.role::para_role
+             from unnest($1::uuid[], $2::text[]) as v(id, role), sources s
+            where c.id = v.id and s.id = c.source_id and c.para_role = 'unknown' and not s.roles_sampled`,
+          [answers.map((a) => a.id), answers.map((a) => a.role)],
+        );
+        placed += u.rowCount ?? 0;
+      }
+      unsure += mine.size - answers.length;
+      await db.query("update ai_batch_items set status = 'applied' where batch_id = $1 and custom_id = $2", [
+        b.id,
+        r.customId,
+      ]);
+    }
+    await db.query(
+      `update ai_batches set status = 'applied', applied_at = now(), succeeded = $2, failed = $3,
+              cost_micro_usd = cost_micro_usd + $4 where id = $1`,
+      [b.id, st.succeeded, failed, cost],
+    );
+    out.push({
+      batchId: b.id,
+      externalId: b.external_id,
+      state: 'applied',
+      placed,
+      stillUnsure: unsure,
+      failed,
+      costMicroUsd: cost,
+    });
+  }
+  return out;
+}

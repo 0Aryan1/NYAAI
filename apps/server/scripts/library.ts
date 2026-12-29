@@ -6,6 +6,11 @@
  *                                             ask the labeller again about judgment paragraphs left "not sure"
  *                                             (finished without the labeller); only labels change; skips judgments
  *                                             whose labels the editor checked. Needs the Claude key with credits
+ *   pnpm library relabel (--all | --source <uuid>) --batch
+ *                                             the same question as a batch (Message Batches API, half price);
+ *                                             answers arrive within 24 hours. Needs the Claude key with credits
+ *   pnpm library batches                      check the batches still waiting and apply the answers of those that
+ *                                             ended (safe to run again)
  *   pnpm library kanoon --tid 1214064 [--tid …]   load judgments from Indian Kanoon (provisional, expiring)
  *   pnpm library gaps [--state waiting|all|open|…]   the library-gap list, most teachers first
  *   pnpm library lookup --question "…" [--as teacher.a@cnlu.ac.in]
@@ -72,6 +77,7 @@ import { createPool, withTenant } from '@nyaai/db';
 import { loadConfig } from '../src/config.ts';
 import { usageSink } from '../src/services/usage/index.ts';
 import {
+  batchGatewayFrom,
   escrFrom,
   gatewayFrom,
   indiaCodeFrom,
@@ -89,6 +95,7 @@ import { actDetails, loadIndiaCodeAct } from '../src/services/ingest/india-code.
 import { ingestSource } from '../src/services/ingest/source.ts';
 import { findDuplicates, recordDuplicates } from '../src/services/ingest/duplicates.ts';
 import { assignIdentifiers } from '../src/services/ingest/identifiers.ts';
+import { collectBatches, submitLabelBatch } from '../src/services/ingest/batch-label.ts';
 import type { IndiaCodeAct } from '../src/services/india-code/index.ts';
 import { createGapLookup, searchWithLookup, type TenantRunner } from '../src/services/lookup/index.ts';
 
@@ -107,6 +114,7 @@ const { values } = parseArgs({
     only: { type: 'string' },
     dry: { type: 'boolean' },
     acts: { type: 'boolean' },
+    batch: { type: 'boolean' },
     grant: { type: 'string' },
     ref: { type: 'string' },
     credit: { type: 'string' },
@@ -200,6 +208,28 @@ try {
       const t = Date.now();
       console.log(id, JSON.stringify(await finishSource(id, deps)), `${(Date.now() - t) / 1000}s`);
     }
+  } else if (command === 'relabel' && values.batch) {
+    // Step 10: the same question as a batch, at half price; the answers arrive within 24 hours (`pnpm library batches`).
+    const batches = batchGatewayFrom(config);
+    if (!batches) throw new Error('relabel --batch needs ANTHROPIC_API_KEY (with credits): it asks the labeller');
+    const r = await submitLabelBatch(library, batches, { sourceIds: values.all ? undefined : (values.source ?? []) });
+    console.log(
+      r.batchId
+        ? `Sent ${r.paragraphs} "not sure" paragraph(s) of ${r.sources} judgment(s) in ${r.requests} request(s), batch ${r.batchId}. Run \`pnpm library batches\` to apply the answers (usually within an hour, at most 24).`
+        : 'Nothing to send: no "not sure" paragraphs outside a batch already waiting.',
+    );
+  } else if (command === 'batches') {
+    // Step 10: checks every batch still waiting and applies the answers of those that ended. Safe to run again.
+    const batches = batchGatewayFrom(config);
+    if (!batches) throw new Error('batches needs ANTHROPIC_API_KEY');
+    const results = await collectBatches(library, batches, usage);
+    if (!results.length) console.log('No batch is waiting.');
+    for (const r of results)
+      console.log(
+        r.state === 'waiting'
+          ? `  ${r.externalId}: still running (${r.processing} request(s) left)`
+          : `  ${r.externalId}: applied; ${r.placed} paragraph(s) placed, ${r.stillUnsure} still not sure, ${r.failed} request(s) failed; US$${((r.costMicroUsd ?? 0) / 1e6).toFixed(4)}`,
+      );
   } else if (command === 'relabel') {
     if (!deps.gateway) throw new Error('relabel needs ANTHROPIC_API_KEY (with credits): it asks the labeller');
     const ids = values.all
@@ -858,7 +888,7 @@ try {
     }
   } else {
     console.error(
-      'Usage: pnpm library finish (--all | --source <id>) | relabel (--all | --source <id>) | kanoon --tid <n> | gaps [--state …] | lookup (--question "…" [--as <email>] | --gap <id>) | pack --file <pack.json> [--only acts|cases] [--dry] | official [--source <id>] [--dry] | terms [--grant <key> --credit "…" --ref "…"] | identifiers [--source <id>] [--acts] [--dry] | duplicates [--source <id>] [--dry]',
+      'Usage: pnpm library finish (--all | --source <id>) | relabel (--all | --source <id>) [--batch] | batches | kanoon --tid <n> | gaps [--state …] | lookup (--question "…" [--as <email>] | --gap <id>) | pack --file <pack.json> [--only acts|cases] [--dry] | official [--source <id>] [--dry] | terms [--grant <key> --credit "…" --ref "…"] | identifiers [--source <id>] [--acts] [--dry] | duplicates [--source <id>] [--dry]',
     );
     process.exitCode = 1;
   }

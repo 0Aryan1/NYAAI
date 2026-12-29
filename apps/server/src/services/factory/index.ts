@@ -2,7 +2,7 @@
 import { createFakeGateway } from '../llm-gateway/fake.ts';
 import { createFakeVoyage } from '../voyage/fake.ts';
 import type { Config } from '../../config.ts';
-import { createGateway, type Gateway } from '../llm-gateway/index.ts';
+import { createBatchGateway, createGateway, type BatchGateway, type Gateway } from '../llm-gateway/index.ts';
 import { createKanoon, type Kanoon } from '../kanoon/index.ts';
 import { createIndiaCode, type IndiaCode } from '../india-code/index.ts';
 import { createEscr, type Escr } from '../escr/index.ts';
@@ -50,6 +50,17 @@ export function gatewayFrom(config: Config): Gateway | null {
   if (config.E2E_FAKE_AI) return createFakeGateway();
   if (!config.ANTHROPIC_API_KEY) return null;
   return createGateway({
+    apiKey: config.ANTHROPIC_API_KEY,
+    lightModel: config.MODEL_CHECKER,
+    heavyModel: config.MODEL_WRITER,
+    timeoutMs: config.ANTHROPIC_TIMEOUT_MS,
+  });
+}
+
+/** Claude's Message Batches API for library jobs that can wait (step 10); null without a key or under fake AI. */
+export function batchGatewayFrom(config: Config): BatchGateway | null {
+  if (config.E2E_FAKE_AI || !config.ANTHROPIC_API_KEY) return null;
+  return createBatchGateway({
     apiKey: config.ANTHROPIC_API_KEY,
     lightModel: config.MODEL_CHECKER,
     heavyModel: config.MODEL_WRITER,

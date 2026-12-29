@@ -28,10 +28,10 @@ import { checkDuplicates } from './duplicates.ts';
 import { assignIdentifiers } from './identifiers.ts';
 
 const OFFICIAL = new Set(['india_code', 'egazette', 'court_site', 'admin']);
-const LABEL_BATCH_CHARS = 24_000;
+export const LABEL_BATCH_CHARS = 24_000;
 const LABEL_PARA_CHARS = 4_000;
 
-const Labels = z.object({
+export const Labels = z.object({
   labels: z.array(
     z.object({
       id: z.string(),
@@ -202,11 +202,10 @@ async function labelParagraphs(
 ): Promise<number> {
   let labelled = 0;
   for (const batch of batchByChars(paragraphs, LABEL_BATCH_CHARS)) {
-    const boundary = randomBytes(6).toString('hex');
-    const task = `Label each paragraph. Answer with one label per paragraph id.\n${batch
-      .map((c) => fence(`paragraph id=${c.id}`, c.text.slice(0, LABEL_PARA_CHARS), boundary))
-      .join('\n')}`;
-    const r = await deps.gateway.run({ prompt: PROMPTS['labeller.roles'], schema: Labels, task }, deps.usage);
+    const r = await deps.gateway.run(
+      { prompt: PROMPTS['labeller.roles'], schema: Labels, task: labelTask(batch) },
+      deps.usage,
+    );
     const byId = new Map(r.data.labels.map((l) => [l.id, l.role]));
     for (const c of batch) {
       const role = byId.get(c.id) ?? 'unknown';
@@ -253,7 +252,15 @@ export async function relabelSource(
   return { kind: 'relabelled', asked: unsure.length, placed: unsure.filter((c) => c.para_role !== 'unknown').length };
 }
 
-function batchByChars<T extends { text: string }>(items: T[], maxChars: number): T[][] {
+/** The labeller's task for some paragraphs, each fenced with its chunk id (shared by the online and batch paths). */
+export function labelTask(paragraphs: { id: string; text: string }[]): string {
+  const boundary = randomBytes(6).toString('hex');
+  return `Label each paragraph. Answer with one label per paragraph id.\n${paragraphs
+    .map((c) => fence(`paragraph id=${c.id}`, c.text.slice(0, LABEL_PARA_CHARS), boundary))
+    .join('\n')}`;
+}
+
+export function batchByChars<T extends { text: string }>(items: T[], maxChars: number): T[][] {
   const out: T[][] = [];
   let cur: T[] = [];
   let size = 0;

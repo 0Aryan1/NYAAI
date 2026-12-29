@@ -107,7 +107,11 @@ describe('session and CSRF tokens', () => {
     const token = await signSession(who, secret);
     expect(await readSession(token, secret)).toMatchObject(who);
     expect(await readSession(token, 't'.repeat(32))).toBeNull();
-    expect(await readSession(`${token.slice(0, -2)}xx`, secret)).toBeNull();
+    // Change one character inside the signature. (Replacing the last two with "xx" passed about once in a thousand
+    // runs: they could already be "xx", and the last base64 character carries only some bits of the signature.)
+    const at = token.length - 10;
+    const tampered = `${token.slice(0, at)}${token[at] === 'A' ? 'B' : 'A'}${token.slice(at + 1)}`;
+    expect(await readSession(tampered, secret)).toBeNull();
   });
 
   it('binds the CSRF token to the user it was issued for', () => {

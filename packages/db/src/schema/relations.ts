@@ -1,5 +1,5 @@
 import { relations } from "drizzle-orm/relations";
-import { colleges, inviteAllowlist, users, consents, templates, courses, lectures, slides, slideVersions, sources, ingestRuns, researchRuns, researchQuestions, evidenceItems, citations, legalConcepts, conceptLinks, lectureInputs, coverageItems, courseUnits, caseTreatments, uploads, teacherProfiles, libraryGaps, sourceCopies, chunks, sourceIdentifiers, sourceLinks, duplicatePairs, lawMappings, lawMappingItems, libraryGapAskers } from "./schema";
+import { colleges, inviteAllowlist, users, consents, templates, courses, lectures, slides, slideVersions, sources, ingestRuns, researchRuns, researchQuestions, evidenceItems, citations, legalConcepts, conceptLinks, lectureInputs, coverageItems, courseUnits, caseTreatments, uploads, teacherProfiles, libraryGaps, sourceCopies, chunks, sourceIdentifiers, sourceLinks, duplicatePairs, aiBatches, lawMappings, lawMappingItems, libraryGapAskers, aiBatchItems } from "./schema";
 
 export const inviteAllowlistRelations = relations(inviteAllowlist, ({one}) => ({
 	college: one(colleges, {
@@ -17,6 +17,7 @@ export const collegesRelations = relations(colleges, ({many}) => ({
 	users: many(users),
 	libraryGaps: many(libraryGaps),
 	duplicatePairs: many(duplicatePairs),
+	aiBatches: many(aiBatches),
 }));
 
 export const usersRelations = relations(users, ({one, many}) => ({
@@ -143,6 +144,7 @@ export const sourcesRelations = relations(sources, ({one, many}) => ({
 export const ingestRunsRelations = relations(ingestRuns, ({many}) => ({
 	sources: many(sources),
 	sourceCopies: many(sourceCopies),
+	aiBatches: many(aiBatches),
 }));
 
 export const researchQuestionsRelations = relations(researchQuestions, ({one, many}) => ({
@@ -359,6 +361,18 @@ export const duplicatePairsRelations = relations(duplicatePairs, ({one}) => ({
 	}),
 }));
 
+export const aiBatchesRelations = relations(aiBatches, ({one, many}) => ({
+	college: one(colleges, {
+		fields: [aiBatches.collegeId],
+		references: [colleges.id]
+	}),
+	ingestRun: one(ingestRuns, {
+		fields: [aiBatches.loadRunId],
+		references: [ingestRuns.id]
+	}),
+	aiBatchItems: many(aiBatchItems),
+}));
+
 export const lawMappingItemsRelations = relations(lawMappingItems, ({one}) => ({
 	lawMapping: one(lawMappings, {
 		fields: [lawMappingItems.mappingId],
@@ -378,5 +392,12 @@ export const libraryGapAskersRelations = relations(libraryGapAskers, ({one}) => 
 	user: one(users, {
 		fields: [libraryGapAskers.ownerId],
 		references: [users.id]
+	}),
+}));
+
+export const aiBatchItemsRelations = relations(aiBatchItems, ({one}) => ({
+	aiBatch: one(aiBatches, {
+		fields: [aiBatchItems.batchId],
+		references: [aiBatches.id]
 	}),
 }));
