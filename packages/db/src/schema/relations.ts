@@ -1,5 +1,5 @@
 import { relations } from "drizzle-orm/relations";
-import { colleges, inviteAllowlist, users, consents, templates, courses, courseUnits, lectures, lectureInputs, slides, slideVersions, researchRuns, researchQuestions, evidenceItems, sources, legalConcepts, conceptLinks, coverageItems, citations, chunks, caseTreatments, teacherProfiles, libraryGaps, lawMappings, lawMappingItems, libraryGapAskers } from "./schema";
+import { colleges, inviteAllowlist, users, consents, templates, courses, lectures, slides, slideVersions, researchRuns, researchQuestions, evidenceItems, citations, legalConcepts, conceptLinks, sources, lectureInputs, coverageItems, courseUnits, ingestRuns, caseTreatments, uploads, teacherProfiles, libraryGaps, sourceCopies, chunks, sourceIdentifiers, sourceLinks, lawMappings, lawMappingItems, libraryGapAskers } from "./schema";
 
 export const inviteAllowlistRelations = relations(inviteAllowlist, ({one}) => ({
 	college: one(colleges, {
@@ -23,8 +23,8 @@ export const usersRelations = relations(users, ({one, many}) => ({
 	consents: many(consents),
 	templates: many(templates),
 	courses: many(courses),
-	sources: many(sources),
 	lectures: many(lectures),
+	sources: many(sources),
 	college: one(colleges, {
 		fields: [users.collegeId],
 		references: [colleges.id]
@@ -58,24 +58,19 @@ export const coursesRelations = relations(courses, ({one, many}) => ({
 	lectures: many(lectures),
 }));
 
-export const courseUnitsRelations = relations(courseUnits, ({one, many}) => ({
-	course: one(courses, {
-		fields: [courseUnits.courseId],
-		references: [courses.id]
-	}),
-	lectures: many(lectures),
-}));
-
-export const lectureInputsRelations = relations(lectureInputs, ({one}) => ({
+export const slidesRelations = relations(slides, ({one, many}) => ({
 	lecture: one(lectures, {
-		fields: [lectureInputs.lectureId],
+		fields: [slides.lectureId],
 		references: [lectures.id]
 	}),
+	slideVersions: many(slideVersions),
 }));
 
 export const lecturesRelations = relations(lectures, ({one, many}) => ({
-	lectureInputs: many(lectureInputs),
 	slides: many(slides),
+	citations: many(citations),
+	lectureInputs: many(lectureInputs),
+	coverageItems: many(coverageItems),
 	user: one(users, {
 		fields: [lectures.ownerId],
 		references: [users.id]
@@ -88,16 +83,6 @@ export const lecturesRelations = relations(lectures, ({one, many}) => ({
 		fields: [lectures.unitId],
 		references: [courseUnits.id]
 	}),
-	coverageItems: many(coverageItems),
-	citations: many(citations),
-}));
-
-export const slidesRelations = relations(slides, ({one, many}) => ({
-	lecture: one(lectures, {
-		fields: [slides.lectureId],
-		references: [lectures.id]
-	}),
-	slideVersions: many(slideVersions),
 }));
 
 export const slideVersionsRelations = relations(slideVersions, ({one}) => ({
@@ -131,19 +116,12 @@ export const evidenceItemsRelations = relations(evidenceItems, ({one}) => ({
 	}),
 }));
 
-export const sourcesRelations = relations(sources, ({one, many}) => ({
-	user: one(users, {
-		fields: [sources.ownerId],
-		references: [users.id]
+export const citationsRelations = relations(citations, ({one, many}) => ({
+	lecture: one(lectures, {
+		fields: [citations.lectureId],
+		references: [lectures.id]
 	}),
-	conceptLinks: many(conceptLinks),
-	chunks: many(chunks),
-	caseTreatments_citedSourceId: many(caseTreatments, {
-		relationName: "caseTreatments_citedSourceId_sources_id"
-	}),
-	caseTreatments_citingSourceId: many(caseTreatments, {
-		relationName: "caseTreatments_citingSourceId_sources_id"
-	}),
+	coverageItems: many(coverageItems),
 }));
 
 export const legalConceptsRelations = relations(legalConcepts, ({one, many}) => ({
@@ -169,6 +147,53 @@ export const conceptLinksRelations = relations(conceptLinks, ({one}) => ({
 	}),
 }));
 
+export const sourcesRelations = relations(sources, ({one, many}) => ({
+	conceptLinks: many(conceptLinks),
+	user: one(users, {
+		fields: [sources.ownerId],
+		references: [users.id]
+	}),
+	source: one(sources, {
+		fields: [sources.maybeSameAs],
+		references: [sources.id],
+		relationName: "sources_maybeSameAs_sources_id"
+	}),
+	sources: many(sources, {
+		relationName: "sources_maybeSameAs_sources_id"
+	}),
+	ingestRun: one(ingestRuns, {
+		fields: [sources.loadRunId],
+		references: [ingestRuns.id]
+	}),
+	caseTreatments_citedSourceId: many(caseTreatments, {
+		relationName: "caseTreatments_citedSourceId_sources_id"
+	}),
+	caseTreatments_citingSourceId: many(caseTreatments, {
+		relationName: "caseTreatments_citingSourceId_sources_id"
+	}),
+	sourceCopies: many(sourceCopies),
+	chunks_sourceId: many(chunks, {
+		relationName: "chunks_sourceId_sources_id"
+	}),
+	chunks_changedBy: many(chunks, {
+		relationName: "chunks_changedBy_sources_id"
+	}),
+	sourceIdentifiers: many(sourceIdentifiers),
+	sourceLinks_fromSource: many(sourceLinks, {
+		relationName: "sourceLinks_fromSource_sources_id"
+	}),
+	sourceLinks_toSource: many(sourceLinks, {
+		relationName: "sourceLinks_toSource_sources_id"
+	}),
+}));
+
+export const lectureInputsRelations = relations(lectureInputs, ({one}) => ({
+	lecture: one(lectures, {
+		fields: [lectureInputs.lectureId],
+		references: [lectures.id]
+	}),
+}));
+
 export const coverageItemsRelations = relations(coverageItems, ({one}) => ({
 	lecture: one(lectures, {
 		fields: [coverageItems.lectureId],
@@ -180,27 +205,17 @@ export const coverageItemsRelations = relations(coverageItems, ({one}) => ({
 	}),
 }));
 
-export const citationsRelations = relations(citations, ({one, many}) => ({
-	coverageItems: many(coverageItems),
-	lecture: one(lectures, {
-		fields: [citations.lectureId],
-		references: [lectures.id]
+export const courseUnitsRelations = relations(courseUnits, ({one, many}) => ({
+	course: one(courses, {
+		fields: [courseUnits.courseId],
+		references: [courses.id]
 	}),
+	lectures: many(lectures),
 }));
 
-export const chunksRelations = relations(chunks, ({one, many}) => ({
-	source: one(sources, {
-		fields: [chunks.sourceId],
-		references: [sources.id]
-	}),
-	chunk: one(chunks, {
-		fields: [chunks.parentId],
-		references: [chunks.id],
-		relationName: "chunks_parentId_chunks_id"
-	}),
-	chunks: many(chunks, {
-		relationName: "chunks_parentId_chunks_id"
-	}),
+export const ingestRunsRelations = relations(ingestRuns, ({many}) => ({
+	sources: many(sources),
+	sourceCopies: many(sourceCopies),
 }));
 
 export const caseTreatmentsRelations = relations(caseTreatments, ({one}) => ({
@@ -213,6 +228,25 @@ export const caseTreatmentsRelations = relations(caseTreatments, ({one}) => ({
 		fields: [caseTreatments.citingSourceId],
 		references: [sources.id],
 		relationName: "caseTreatments_citingSourceId_sources_id"
+	}),
+}));
+
+export const uploadsRelations = relations(uploads, ({one, many}) => ({
+	upload_replaces: one(uploads, {
+		fields: [uploads.replaces],
+		references: [uploads.id],
+		relationName: "uploads_replaces_uploads_id"
+	}),
+	uploads_replaces: many(uploads, {
+		relationName: "uploads_replaces_uploads_id"
+	}),
+	upload_replacedBy: one(uploads, {
+		fields: [uploads.replacedBy],
+		references: [uploads.id],
+		relationName: "uploads_replacedBy_uploads_id"
+	}),
+	uploads_replacedBy: many(uploads, {
+		relationName: "uploads_replacedBy_uploads_id"
 	}),
 }));
 
@@ -237,6 +271,63 @@ export const libraryGapsRelations = relations(libraryGaps, ({one, many}) => ({
 		references: [users.id]
 	}),
 	libraryGapAskers: many(libraryGapAskers),
+}));
+
+export const sourceCopiesRelations = relations(sourceCopies, ({one}) => ({
+	source: one(sources, {
+		fields: [sourceCopies.sourceId],
+		references: [sources.id]
+	}),
+	ingestRun: one(ingestRuns, {
+		fields: [sourceCopies.loadRunId],
+		references: [ingestRuns.id]
+	}),
+}));
+
+export const chunksRelations = relations(chunks, ({one, many}) => ({
+	source_sourceId: one(sources, {
+		fields: [chunks.sourceId],
+		references: [sources.id],
+		relationName: "chunks_sourceId_sources_id"
+	}),
+	chunk: one(chunks, {
+		fields: [chunks.parentId],
+		references: [chunks.id],
+		relationName: "chunks_parentId_chunks_id"
+	}),
+	chunks: many(chunks, {
+		relationName: "chunks_parentId_chunks_id"
+	}),
+	source_changedBy: one(sources, {
+		fields: [chunks.changedBy],
+		references: [sources.id],
+		relationName: "chunks_changedBy_sources_id"
+	}),
+	sourceLinks: many(sourceLinks),
+}));
+
+export const sourceIdentifiersRelations = relations(sourceIdentifiers, ({one}) => ({
+	source: one(sources, {
+		fields: [sourceIdentifiers.sourceId],
+		references: [sources.id]
+	}),
+}));
+
+export const sourceLinksRelations = relations(sourceLinks, ({one}) => ({
+	source_fromSource: one(sources, {
+		fields: [sourceLinks.fromSource],
+		references: [sources.id],
+		relationName: "sourceLinks_fromSource_sources_id"
+	}),
+	chunk: one(chunks, {
+		fields: [sourceLinks.fromChunk],
+		references: [chunks.id]
+	}),
+	source_toSource: one(sources, {
+		fields: [sourceLinks.toSource],
+		references: [sources.id],
+		relationName: "sourceLinks_toSource_sources_id"
+	}),
 }));
 
 export const lawMappingItemsRelations = relations(lawMappingItems, ({one}) => ({

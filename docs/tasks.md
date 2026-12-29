@@ -245,6 +245,7 @@ See [BRD §12](specs/BRD.md). Copy items here as they become actionable.
 - [x] Go live (2026-12-02): https://nyaai.thejargonaut.in (custom domain since 2026-12-03; Pages address `nyaai-4t6.pages.dev`), server `54-253-190-55.sslip.io` (EC2 `t4g.small`, Sydney), Neon and Redis Cloud in Sydney, S3 `nyaai-pilot-files-iuwggy`; library copied (95 sources, 8,709 passages, 95 PDFs); sign-in checked for the editor, teacher and admin lists and an unlisted account refused
 - [x] Health check fix (2026-12-28): Docker checks `/api/v1/health/live` (no database), `deploy.sh` runs the full `/api/v1/health` once at the end, so Neon can sleep (it was paused when the free compute-hours ran out; see memory.md)
 - [ ] Resume the pilot: Neon upgraded or reset on 2027-01-01, then `deploy.sh` on the server; sign-in checked
+- [ ] After resuming: run `pnpm library:copy` again, so the pilot receives the official copies it never got (see memory.md, 2026-12-29)
 - [ ] Uptime alert on `https://<API_HOST>/api/v1/health/live` (a free monitor, email on failure)
 - [x] After go-live: `PROXY_SECRET` replaced (2026-12-02; Pages and Caddy); Redis Cloud's allow list and TLS need a paid plan, accepted for the pilot
 
@@ -257,7 +258,7 @@ Agreed order. After every step the updated plan is shown to the owner.
 - [x] 2. Library plan recorded in memory.md (commit fd1c6ca)
 - [x] 3. Stage 0: survey every planned source (`docs/library-sources.md`)
 - [x] 4. Stage 0: design one standard format (`docs/library-format.md`, 2026-12-29); two open questions for the owner at its end
-- [ ] 5. Stage 1: build the format (one additive migration, Zod `details` schemas) and move today's sources onto it
+- [x] 5. Stage 1: build the format and move today's sources onto it (2026-12-29: migrations 0024–0025, triggers fill the new fields for every existing writer, Zod `details` schemas in `packages/shared`, `library:copy` carries copies, identifiers and links; 13 new tests)
 - [ ] 6. Duplicate check across all sources
 - [ ] 7. Citations and identifiers in one standard form (`source_identifiers`, `work_key`, `unit_key`)
 - [ ] 8. Source credit and licence on every document

@@ -58,16 +58,16 @@ mirror copies (eSCR, eCourts), and the mirror is recorded on the copy (section 2
 
 `details` by type:
 
-| Type                                     | `details` fields                                                                                                                                          |
-| ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| judgment                                 | `bench[]`, `author`, `disposal`, `case_numbers[]` (connected appeals), `lower_court {court, case_no, decided_on}`, `acts_listed[]`, `keywords[]`, `issue` |
-| act, amending_act                        | `act_no`, `act_year`, `assented_on`, `short_title`, `ministry`                                                                                            |
-| constitution                             | `as_on` (the date of the consolidated text)                                                                                                               |
-| rule, regulation, circular, notification | `issued_by`, `number`, `under_act`, `under_section`, `gazette_ref`                                                                                        |
-| debate                                   | `volume`, `sitting_on`, `sitting_no`                                                                                                                      |
-| law_commission_report                    | `report_no`, `commission` (First…Twenty-third), `submitted_on`, `subject`                                                                                 |
-| committee_report                         | `committee`, `chair`, `submitted_on`                                                                                                                      |
-| paper                                    | `authors[]`, `journal`, `volume`, `issue`, `pages`, `doi`, `oa_status`                                                                                    |
+| Type                                     | `details` fields                                                                                                                                     |
+| ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| judgment                                 | `bench[]`, `author`, `disposal`, `caseNumbers[]` (connected appeals), `lowerCourt {court, caseNo, decidedOn}`, `actsListed[]`, `keywords[]`, `issue` |
+| act, amending_act                        | `actNo`, `actYear`, `assentedOn`, `shortTitle`, `ministry`                                                                                           |
+| constitution                             | `asOn` (the date of the consolidated text)                                                                                                           |
+| rule, regulation, circular, notification | `issuedBy`, `number`, `underAct`, `underSection`, `gazetteRef`                                                                                       |
+| debate                                   | `volume`, `sittingOn`, `sittingNo`                                                                                                                   |
+| law_commission_report                    | `reportNo`, `commission` (First…Twenty-third), `submittedOn`, `subject`                                                                              |
+| committee_report                         | `committee`, `chair`, `submittedOn`                                                                                                                  |
+| paper                                    | `authors[]`, `journal`, `volume`, `issue`, `pages`, `doi`, `oaStatus`                                                                                |
 
 ### Authority: what each kind of work may prove
 
@@ -121,12 +121,12 @@ Kept: everything (structure fields, `opinion`, `para_role`, `page_no`, validity,
 
 Added:
 
-| Column        | Why                                                                                                                                                                                                                                                   |
-| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `unit_key`    | Stable address: `work_key` + structure path, e.g. `in/act/2013-18/s/2/cl/20`, `in/constitution/art/19/cl/1/sub/a`, `in/sc/2024-insc-735/p/12`, `in/lci/223/para/3.12`, `in/cad/1948-11-04/turn/14`. Citations lock to it (plan item "pointer safety") |
-| `part`        | Judgments: `judgment` (the court's words), `editorial` (headnotes, issue, keywords: the Court's editors or a publisher), `record` (counsel, jurisdiction lines, case-arising-from). Only `judgment` may support `holding`                             |
-| `speaker`     | Debates: who spoke                                                                                                                                                                                                                                    |
-| `text_origin` | Copied from the copy in use, so search results carry it without a join                                                                                                                                                                                |
+| Column       | Why                                                                                                                                                                                                                                                   |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `unit_key`   | Stable address: `work_key` + structure path, e.g. `in/act/2013-18/s/2/cl/20`, `in/constitution/art/19/cl/1/sub/a`, `in/sc/2024-insc-735/p/12`, `in/lci/223/para/3.12`, `in/cad/1948-11-04/turn/14`. Citations lock to it (plan item "pointer safety") |
+| `part`       | Judgments: `judgment` (the court's words), `editorial` (headnotes, issue, keywords: the Court's editors or a publisher), `record` (counsel, jurisdiction lines, case-arising-from). Only `judgment` may support `holding`                             |
+| `speaker`    | Debates: who spoke                                                                                                                                                                                                                                    |
+| `changed_by` | Law versions: the amending Act's source (section 4)                                                                                                                                                                                                   |
 
 New `kind` values: `record`, `speech` (one speaker's turn in a sitting), `report_paragraph`, `paper_paragraph`,
 `schedule`, `form`. Existing `headnote` is the editorial kind.
@@ -175,8 +175,10 @@ questions. Article 31, omitted by the Forty-fourth Amendment, keeps its old text
 | `permission_ref`   | The email or letter granting permission, and its date                                                                                                   |
 | `licence_evidence` | Where the licence was read (URL or the stored PDF), and when                                                                                            |
 
-Search for teachers shows only `use_scope` that the deployment allows; `testing_only` is visible to the library
-editor alone. Today: Law Commission and Debates are `testing_only` until permission; eSCR is `any` with credit.
+Teachers see `any`, `non_commercial` and `testing_only`; `testing_only` carries a "permission pending" label, and
+`blocked` is never shown (owner, 2026-12-29: NYAAI is not used commercially, and testing-only material is shown to the
+teacher with a label). Today: Law Commission and Debates are `testing_only` until permission; eSCR is `any` with
+credit.
 
 ## 6. Identifiers (`source_identifiers`, new)
 
@@ -235,9 +237,26 @@ reuses; its Law Commission and paper text are re-cut by the rules above before a
 | 18   | Debates, Law Commission and committee reports as their own types                                                         |
 | 19   | `source_links` from eSCR front matter and the text; expert confirmation into `case_treatments`                           |
 
-## Open questions for the owner
+## Owner's decisions (2026-12-29)
 
-1. **Is NYAAI used commercially** (paid by CNLU or anyone else)? If yes, `non_commercial` papers (57 loaded, ~790 in
-   the catalogue) must stay `testing_only`.
-2. **Should `testing_only` material be shown to the pilot teacher** with a label, or to the library editor only?
-   Recommended: editor only, until permission arrives.
+1. **NYAAI is not used commercially**, so `non_commercial` papers may be shown.
+2. **`testing_only` material is shown to the teacher with a "permission pending" label** (recommended instead: the
+   library editor only, since a label does not grant permission; the owner chose the label). Debates and reports
+   still reach teachers only after step 9.
+
+## As built (step 5, migrations 0024–0025)
+
+- `text_origin` lives on the work (the copy in use) and on each copy, not on units: a unit would go stale when an
+  official copy replaces the text, and search already joins the work.
+- `details` keys are camelCase (JSON convention), e.g. `{"asOn": "2026-09-10"}`; the Zod schemas are in
+  `packages/shared/src/library-format.ts` (`sourceDetails(type)`).
+- Triggers fill `authority`, `use_scope`, `text_origin`, a judgment's `dated_on` / `date_kind` and a judgment unit's
+  `part` when a writer leaves them out, and follow the fields they come from; an explicit value always wins. So every
+  existing writer works unchanged. Defaults: `law_commission`, `lok_sabha` and `publisher` origins start
+  `testing_only`; all others `any` until step 8 records each copy's licence.
+- Today's library moved onto it: the Constitution's origin corrected to `legislative_dept` (read from the
+  Legislative Department's PDF, as on 10 September 2026); 17 Acts and the Constitution `law`; 74 Supreme Court
+  judgments `binding_precedent`, 3 High Court and 1 unlabelled `precedent`; 6,519 judgment units `judgment`, 40
+  `editorial`; subjects from linked topics (adr, property, contract, torts) and `constitutional`.
+- Fixed on the way: `source_copies` had no owner policy, so `pnpm library:copy` read none of its 77 rows and the pilot
+  never received the official copies; it now copies them, with identifiers and links.

@@ -78,11 +78,13 @@ const depthOf = (table: string) => `(with recursive d(id, depth) as (
 
 const tables: Table[] = [
   { name: 'legal_concepts', from: depthOf('legal_concepts'), where: G, order: 't.depth, t.id' },
-  { name: 'sources', where: G, order: 't.id', nullCols: ['maybe_same_as', 'owner_id'] },
+  // load_run_id: loads are this machine's history, not the pilot's.
+  { name: 'sources', where: G, order: 't.id', nullCols: ['maybe_same_as', 'owner_id', 'load_run_id'] },
   {
     name: 'source_copies',
     where: `${G} and exists (select 1 from sources s where s.id = t.source_id and s.college_id = $1)`,
     order: 't.id',
+    nullCols: ['load_run_id'],
     keepIf: 'exists (select 1 from sources s where s.id = x.source_id)',
   },
   {
@@ -92,6 +94,18 @@ const tables: Table[] = [
     order: 't.depth, t.id',
     nullCols: ['owner_id'],
     keepIf: 'exists (select 1 from sources s where s.id = x.source_id)',
+  },
+  {
+    name: 'source_identifiers',
+    where: `${G} and exists (select 1 from sources s where s.id = t.source_id and s.college_id = $1)`,
+    order: 't.id',
+    keepIf: 'exists (select 1 from sources s where s.id = x.source_id)',
+  },
+  {
+    name: 'source_links',
+    where: `${G} and exists (select 1 from sources s where s.id = t.from_source and s.college_id = $1)`,
+    order: 't.id',
+    keepIf: 'exists (select 1 from sources s where s.id = x.from_source)',
   },
   {
     name: 'concept_links',
