@@ -147,11 +147,23 @@ export async function collectBatches(db: Db, gateway: BatchGateway, usage: Usage
         r.customId,
       ]);
     }
-    await db.query(
-      `update ai_batches set status = 'applied', applied_at = now(), succeeded = $2, failed = $3,
-              cost_micro_usd = cost_micro_usd + $4 where id = $1`,
-      [b.id, st.succeeded, failed, cost],
-    );
+    const run = (
+      await db.query<{ load_run_id: string | null }>(
+        `update ai_batches set status = 'applied', applied_at = now(), succeeded = $2, failed = $3,
+                cost_micro_usd = cost_micro_usd + $4 where id = $1 returning load_run_id`,
+        [b.id, st.succeeded, failed, cost],
+      )
+    ).rows[0]?.load_run_id;
+    // The load that sent it (step 12): the answers' cost and what they placed go into its logbook.
+    if (run)
+      await db.query(
+        `update ingest_runs set cost_micro_usd = cost_micro_usd + $2, heartbeat_at = now(),
+                counts = counts || jsonb_build_object('placed', coalesce((counts->>'placed')::int, 0) + $3,
+                                                      'stillNotSure', coalesce((counts->>'stillNotSure')::int, 0) + $4,
+                                                      'requestsFailed', coalesce((counts->>'requestsFailed')::int, 0) + $5)
+          where id = $1`,
+        [run, Math.ceil(cost), placed, unsure, failed],
+      );
     out.push({
       batchId: b.id,
       externalId: b.external_id,

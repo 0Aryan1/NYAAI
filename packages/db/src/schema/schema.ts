@@ -1201,25 +1201,6 @@ export const sourceLinks = pgTable("source_links", {
 	check("source_links_found_by_check", sql`found_by = ANY (ARRAY['editorial'::text, 'code'::text, 'ai'::text, 'editor'::text])`),
 ]);
 
-export const ingestRuns = pgTable("ingest_runs", {
-	id: uuid().defaultRandom().primaryKey().notNull(),
-	adapter: text().notNull(),
-	adapterVersion: text("adapter_version").notNull(),
-	args: jsonb().default({}).notNull(),
-	status: text().default('running').notNull(),
-	counts: jsonb().default({}).notNull(),
-	errors: jsonb().default([]).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
-	costMicroUsd: bigint("cost_micro_usd", { mode: "number" }).default(0).notNull(),
-	startedAt: timestamp("started_at", { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
-	finishedAt: timestamp("finished_at", { withTimezone: true, mode: 'string' }),
-}, (table) => [
-	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"], using: sql`true`, withCheck: sql`true`  }),
-	pgPolicy("runs_editor", { as: "permissive", for: "select", to: ["nyaai_app"] }),
-	pgPolicy("runs_library", { as: "permissive", for: "all", to: ["nyaai_library"] }),
-	check("ingest_runs_status_check", sql`status = ANY (ARRAY['running'::text, 'done'::text, 'partial'::text, 'failed'::text])`),
-]);
-
 export const duplicatePairs = pgTable("duplicate_pairs", {
 	id: uuid().defaultRandom().primaryKey().notNull(),
 	collegeId: uuid("college_id").default(sql`global_college()`).notNull(),
@@ -1279,6 +1260,37 @@ export const libraryTerms = pgTable("library_terms", {
 	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"], using: sql`true`, withCheck: sql`true`  }),
 	pgPolicy("terms_library", { as: "permissive", for: "all", to: ["nyaai_library"] }),
 	pgPolicy("terms_read", { as: "permissive", for: "select", to: ["nyaai_app", "nyaai_worker"] }),
+]);
+
+export const ingestRuns = pgTable("ingest_runs", {
+	id: uuid().defaultRandom().primaryKey().notNull(),
+	adapter: text().notNull(),
+	adapterVersion: text("adapter_version").notNull(),
+	args: jsonb().default({}).notNull(),
+	status: text().default('running').notNull(),
+	counts: jsonb().default({}).notNull(),
+	errors: jsonb().default([]).notNull(),
+	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
+	costMicroUsd: bigint("cost_micro_usd", { mode: "number" }).default(0).notNull(),
+	startedAt: timestamp("started_at", { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+	finishedAt: timestamp("finished_at", { withTimezone: true, mode: 'string' }),
+	retryOf: uuid("retry_of"),
+	startedBy: text("started_by").default('cli').notNull(),
+	quality: jsonb().default({}).notNull(),
+	heartbeatAt: timestamp("heartbeat_at", { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+	note: text(),
+}, (table) => [
+	index("ingest_runs_recent").using("btree", table.startedAt.desc().nullsFirst().op("timestamptz_ops")),
+	foreignKey({
+			columns: [table.retryOf],
+			foreignColumns: [table.id],
+			name: "ingest_runs_retry_of_fkey"
+		}).onDelete("set null"),
+	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"], using: sql`true`, withCheck: sql`true`  }),
+	pgPolicy("runs_editor", { as: "permissive", for: "select", to: ["nyaai_app"] }),
+	pgPolicy("runs_library", { as: "permissive", for: "all", to: ["nyaai_library"] }),
+	check("ingest_runs_status_check", sql`status = ANY (ARRAY['running'::text, 'done'::text, 'partial'::text, 'failed'::text, 'stopped'::text])`),
+	check("ingest_runs_started_by_check", sql`started_by = ANY (ARRAY['cli'::text, 'worker'::text])`),
 ]);
 
 export const aiBatches = pgTable("ai_batches", {
@@ -1374,6 +1386,35 @@ export const aiBatchItems = pgTable("ai_batch_items", {
 	pgPolicy("batch_items_library", { as: "permissive", for: "all", to: ["nyaai_library"] }),
 	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"] }),
 	check("ai_batch_items_status_check", sql`status = ANY (ARRAY['pending'::text, 'applied'::text, 'failed'::text])`),
+]);
+
+export const ingestRunItems = pgTable("ingest_run_items", {
+	runId: uuid("run_id").notNull(),
+	key: text().notNull(),
+	seq: integer().notNull(),
+	input: jsonb().default({}).notNull(),
+	status: text().default('pending').notNull(),
+	outcome: text(),
+	detail: text(),
+	sourceIds: uuid("source_ids").array().default([""]).notNull(),
+	errorCode: text("error_code"),
+	error: text(),
+	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
+	costMicroUsd: bigint("cost_micro_usd", { mode: "number" }).default(0).notNull(),
+	startedAt: timestamp("started_at", { withTimezone: true, mode: 'string' }),
+	finishedAt: timestamp("finished_at", { withTimezone: true, mode: 'string' }),
+}, (table) => [
+	index("ingest_run_items_open").using("btree", table.runId.asc().nullsLast().op("uuid_ops")).where(sql`(status = ANY (ARRAY['pending'::text, 'running'::text, 'failed'::text]))`),
+	foreignKey({
+			columns: [table.runId],
+			foreignColumns: [ingestRuns.id],
+			name: "ingest_run_items_run_id_fkey"
+		}).onDelete("cascade"),
+	primaryKey({ columns: [table.runId, table.key], name: "ingest_run_items_pkey"}),
+	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"], using: sql`true`, withCheck: sql`true`  }),
+	pgPolicy("run_items_editor", { as: "permissive", for: "select", to: ["nyaai_app"] }),
+	pgPolicy("run_items_library", { as: "permissive", for: "all", to: ["nyaai_library"] }),
+	check("ingest_run_items_status_check", sql`status = ANY (ARRAY['pending'::text, 'running'::text, 'done'::text, 'skipped'::text, 'failed'::text])`),
 ]);
 export const caseStatusV = pgView("case_status_v", {	sourceId: uuid("source_id"),
 	status: text(),

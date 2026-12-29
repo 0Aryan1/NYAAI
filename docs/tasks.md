@@ -248,6 +248,7 @@ See [BRD §12](specs/BRD.md). Copy items here as they become actionable.
 - [ ] (Owner) Send each permission's exact credit wording and the letter's date: Law Commission, CLPR (Debates), IBBI, and each journal by name (permission granted to CNLU, recorded 2026-12-29; then `pnpm library terms --grant <key> --credit "…" --ref "…"`)
 - [ ] (Owner) Read the terms of India Code, the Legislative Department and Indian Kanoon's API, and record them (`pnpm library terms`)
 - [x] Find why `gaps.test.ts` failed once in seven full test runs (2026-12-29: a random tag read as the Act's year; fixed in step 9)
+- [ ] Find why `gaps.test.ts` ("one case, one source … a maybe is asked") failed once in about ten full test runs on 2026-12-29 after the step 9 fix (not reproduced in nine more runs; it calls the lookup directly, not code step 12 changed)
 - [ ] After resuming: run `pnpm library:copy` again, so the pilot receives the official copies it never got (see memory.md, 2026-12-29)
 - [ ] Uptime alert on `https://<API_HOST>/api/v1/health/live` (a free monitor, email on failure)
 - [x] After go-live: `PROXY_SECRET` replaced (2026-12-02; Pages and Caddy); Redis Cloud's allow list and TLS need a paid plan, accepted for the pilot
@@ -269,7 +270,7 @@ Agreed order. After every step the updated plan is shown to the owner.
 - [x] 10. Batch AI for library jobs (2026-12-29: Claude Message Batches in the gateway at half price; migration 0030 keeps batches and what each request covers; `pnpm library relabel --batch` and `pnpm library batches`; Voyage batches deferred while its free tokens last; 5 new tests)
 - [x] 11. Better labelling; relabel the "not sure" paragraphs (2026-12-29: `pnpm library label-eval` scores the labeller against the editor's checked judgments; labeller v2 with the judgment's name and each paragraph's place, slightly safer; 1,254 paragraphs sent as one batch, answered in under 2 minutes: 440 placed, 814 still not sure, US$0.05)
 - [ ] (Library editor) Re-check the paragraph labels of BGS SGS Soma JV v. NHPC (2019): marked "Labels checked" on 2026-11-29, but paragraphs 2–65 are stored as facts though much of it is the court's reasoning; untick, fix, tick again (see memory.md, 2026-12-29)
-- [ ] 12. Status, retry, cost and quality tracking for every load (`ingest_runs`)
+- [x] 12. Status, retry, cost and quality tracking for every load (2026-12-29: migration 0031 `ingest_run_items`; every CLI load and worker library job is a run with each item's result, works, cost and error; five failures in a row stop a run; `pnpm library runs [--run <id>] [--retry <id>]`; a quality summary per run for step 15; 7 new tests)
 - [ ] 13. Stage 2: the eSCR adapter (read the citation from the PDF's first page and send a disagreement with the metadata to the editor: the metadata gave 2024 INSC 4354 for 2024 INSC 435)
 - [ ] 14. Load one recent year of eSCR (~500 judgments) (needs credits)
 - [ ] 15. Measure cost, time, size and label quality; report in a table

@@ -49,6 +49,13 @@
  *                                             the duplicate check over the whole library (or one source): the same
  *                                             file, paragraphs, citation, parties and date, or Act; each possible
  *                                             second copy is put to the editor on the review screen, never merged
+ *   pnpm library runs [--run <id>] [--limit 20]
+ *                                             the logbook of loads (step 12): each run's adapter, status, items done,
+ *                                             skipped, failed and not tried, cost, time and what it wrote; --run lists
+ *                                             one run's items with their results and errors
+ *   pnpm library runs --retry <id>          load the failed and unstarted items of a run again, as a new run
+ *   Every command that loads or changes works (finish, relabel, kanoon, reload, resplit, official, pack) records
+ *   a run; a run stops after five failures in a row with the same error, leaving the rest to retry.
  *   pnpm library relink [--dry]             keep the Kanoon link of each official copy that replaced a Kanoon text
  *                                             (from the Kanoon file still in storage; nothing fetched), so a lookup
  *                                             never loads the same case again
@@ -56,31 +63,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { z } from 'zod';
-import {
-  caseMatches,
-  kanoonToJudgment,
-  linkCase,
-  matchHeldCase,
-  pdfToJudgment,
-  pickAct,
-  pickCaseHit,
-  pickEscrByDate,
-  pickEscrRecord,
-  sameAct,
-  signalText,
-  splitJudgment,
-  titleQuery,
-  type EscrRecord,
-  type KanoonDoc,
-} from '@nyaai/legal';
-import type { Kanoon } from '../src/services/kanoon/index.ts';
+import { caseMatches, linkCase, matchHeldCase, signalText, type KanoonDoc } from '@nyaai/legal';
 import { createPool, withTenant } from '@nyaai/db';
 import { loadConfig } from '../src/config.ts';
 import { usageSink } from '../src/services/usage/index.ts';
 import {
   batchGatewayFrom,
-  escrFrom,
   gatewayFrom,
   indiaCodeFrom,
   kanoonFrom,
@@ -88,19 +76,23 @@ import {
   voyageFrom,
   webSearchFrom,
 } from '../src/services/factory/index.ts';
-import type { Escr } from '../src/services/escr/index.ts';
-import { pdfIsScanned, pdfLines } from '../src/services/ingest/extract.ts';
-import { loadJudgmentPdf, type JudgmentPdfResult } from '../src/services/ingest/judgment-pdf.ts';
-import { finishSource, relabelSource } from '../src/services/ingest/finish.ts';
-import { heldJudgments, ingestKanoonJudgment, kanoonUrl } from '../src/services/ingest/kanoon.ts';
-import { actDetails, loadIndiaCodeAct } from '../src/services/ingest/india-code.ts';
-import { ingestSource } from '../src/services/ingest/source.ts';
+import { heldJudgments, kanoonUrl } from '../src/services/ingest/kanoon.ts';
+import { actDetails } from '../src/services/ingest/india-code.ts';
 import { findDuplicates, recordDuplicates } from '../src/services/ingest/duplicates.ts';
 import { assignIdentifiers } from '../src/services/ingest/identifiers.ts';
-import { collectBatches, submitLabelBatch } from '../src/services/ingest/batch-label.ts';
+import { collectBatches } from '../src/services/ingest/batch-label.ts';
 import { scoreLabeller } from '../src/services/ingest/label-eval.ts';
 import type { IndiaCodeAct } from '../src/services/india-code/index.ts';
 import { createGapLookup, searchWithLookup, type TenantRunner } from '../src/services/lookup/index.ts';
+import {
+  listRuns,
+  retryRun,
+  runLoad,
+  type LoadItem,
+  type RunQuality,
+  type RunSummary,
+} from '../src/services/ingest/runs.ts';
+import { loadAdapters, NEEDS_EDITOR, Pack, runVersions } from './load-adapters.ts';
 
 const [command, ...rest] = process.argv.slice(2);
 const { values } = parseArgs({
@@ -123,37 +115,10 @@ const { values } = parseArgs({
     grant: { type: 'string' },
     ref: { type: 'string' },
     credit: { type: 'string' },
+    run: { type: 'string' },
+    retry: { type: 'string' },
+    limit: { type: 'string' },
   },
-});
-
-/** A course pack: the Acts and leading cases a course needs, listed by a person (reviewed by the library editor). */
-const Pack = z.object({
-  course: z.string(),
-  outline: z.string(),
-  /** The concept list's subject for this course ("ADR", "Property"): section numbers link within it only. */
-  subject: z.string().optional(),
-  acts: z.array(
-    z.object({
-      name: z.string(),
-      year: z.number().int(),
-      units: z.array(z.string()).default([]),
-      note: z.string().optional(),
-    }),
-  ),
-  cases: z.array(
-    z.object({
-      name: z.string(),
-      year: z.number().int().nullable().default(null),
-      court: z.enum(['SC', 'any']).default('SC'),
-      /** Words that must all be in Kanoon's title, for a case with no "v." ("In Re: …"). */
-      titleWords: z.array(z.string()).optional(),
-      unit: z.string(),
-      topic: z.string(),
-      note: z.string().optional(),
-      /** Topics (concept names) a person chose for this case, when its note names neither a section nor a topic. */
-      concepts: z.array(z.string()).optional(),
-    }),
-  ),
 });
 
 const config = loadConfig();
@@ -169,38 +134,70 @@ const deps = {
   progress: (s: string) => void process.stdout.write(`  ${s}…\n`),
 };
 
-/** The official report's citations: "[2014] 13 S.C.R. 895; 2014 INSC 809". */
-const escrCitation = (r: EscrRecord) => [r.citation, r.neutralCitation].filter(Boolean).join('; ') || null;
-const pct = (n: number | null) => (n === null ? '—' : `${Math.round(n * 100)}%`);
-function describe(r: JudgmentPdfResult): string {
-  if (r.kind === 'loaded')
-    return `${r.replaced ? 'official text now in use' : 'loaded from the official report'}${r.scanned ? ' (SCANNED copy: check quotes)' : ''}, ${r.paragraphs} paragraphs, ${r.opinions.join(' + ')}${r.replaced ? `; ${r.keptIds} paragraph ids and ${r.keptRoles} labels kept; agrees ${pct(r.agreement)}` : ''}; ${r.status}`;
-  if (r.kind === 'kept_existing')
-    return `official copy is a scan: kept the cleaner text, added the official copy and citations (agrees ${pct(r.agreement)})`;
-  if (r.kind === 'mismatch')
-    return `NOT THE SAME TEXT: only ${pct(r.agreement)} of the current text is in the official copy; nothing changed`;
-  return `already loaded as ${r.sourceId}`;
-}
-/** The official PDF of a record, loaded as a new source or in place of a Kanoon copy. */
-async function loadOfficial(
-  escr: Escr,
-  record: EscrRecord,
-  caseName: string,
-  replace: string | null,
-): Promise<JudgmentPdfResult> {
-  const { bytes, url } = await escr.pdf(record);
-  return loadJudgmentPdf(
-    {
-      bytes,
-      url,
-      origin: 'court_site',
-      citation: escrCitation(record),
-      hint: { caseName, decidedOn: record.decidedOn, court: 'Supreme Court of India' },
-    },
-    { ...deps, storage: storageFrom(config) },
-    { replace },
+const adapters = loadAdapters(config, { library, progress: deps.progress }, { dry: values.dry });
+const usd = (micro: number) => `US$${(micro / 1e6).toFixed(4)}`;
+const ago = (d: Date) => d.toISOString().slice(0, 16).replace('T', ' ');
+
+/** Loads the items as one run in the logbook (step 12) and prints what it did. */
+async function runCli(adapter: string, items: LoadItem[], args: Record<string, unknown>): Promise<RunSummary | null> {
+  if (!items.length) {
+    console.log('Nothing to load.');
+    return null;
+  }
+  const a = adapters[adapter]!;
+  console.log(`${adapter}: ${items.length} item(s)`);
+  const s = await runLoad(
+    library,
+    { adapter, version: a.version, args: { ...args, versions: runVersions(config) } },
+    items,
+    a.handler,
+    { usage, log: (l) => console.log(l) },
   );
+  printSummary(s);
+  return s;
 }
+
+function qualityLine(q: Partial<RunQuality>): string | null {
+  if (!q.works) return null;
+  const parts = [
+    `${q.works} work(s) (${Object.entries(q.byStatus ?? {})
+      .map(([k, n]) => `${n} ${k}`)
+      .join(', ')})`,
+    `${q.units} units`,
+    q.paragraphs ? `${q.paragraphsNotSure} of ${q.paragraphs} paragraphs not sure` : null,
+    q.unitsNotEmbedded ? `${q.unitsNotEmbedded} units NOT EMBEDDED` : null,
+    q.unitsNeedingReview ? `${q.unitsNeedingReview} units need review` : null,
+    q.scanned ? `${q.scanned} scanned` : null,
+    q.actsMissingSections ? `${q.actsMissingSections} Act(s) MISSING sections` : null,
+    q.possibleDuplicates ? `${q.possibleDuplicates} possible duplicate(s) for the editor` : null,
+  ];
+  return parts.filter(Boolean).join(', ');
+}
+
+function printSummary(s: RunSummary): void {
+  const c = s.counts;
+  console.log(
+    `run ${s.runId}: ${s.status.toUpperCase()}; ${c.done} done, ${c.skipped} skipped, ${c.failed} failed, ${c.pending} not tried; ${usd(s.costMicroUsd)}, ${Math.round(s.seconds)}s`,
+  );
+  if (s.note) console.log(`  ${s.note}`);
+  const q = qualityLine(s.quality);
+  if (q) console.log(`  wrote ${q}`);
+  if (c.failed + c.pending) console.log(`  to load the rest again: pnpm library runs --retry ${s.runId}`);
+}
+
+/** A dry run searches only: the handlers run outside the logbook (nothing is fetched or written). */
+async function dryCli(adapter: string, items: LoadItem[]): Promise<void> {
+  for (const it of items)
+    try {
+      const r = await adapters[adapter]!.handler(it.input as never, { runId: 'dry', key: it.key, usage });
+      console.log(`  ${it.key}: ${r.detail ?? r.outcome}`);
+    } catch (err) {
+      console.log(`  ${it.key}: FAILED ${err instanceof Error ? err.message : String(err)}`);
+    }
+}
+
+/** Source ids as run items. */
+const sourceItems = (ids: string[]): LoadItem[] => ids.map((id) => ({ key: `source:${id}`, input: { sourceId: id } }));
 
 try {
   if (command === 'finish') {
@@ -209,20 +206,11 @@ try {
           await library.query<{ id: string }>("select id from sources where status = 'processing' order by created_at")
         ).rows.map((r) => r.id)
       : (values.source ?? []);
-    for (const id of ids) {
-      const t = Date.now();
-      console.log(id, JSON.stringify(await finishSource(id, deps)), `${(Date.now() - t) / 1000}s`);
-    }
+    await runCli('finish', sourceItems(ids), { all: !!values.all });
   } else if (command === 'relabel' && values.batch) {
     // Step 10: the same question as a batch, at half price; the answers arrive within 24 hours (`pnpm library batches`).
-    const batches = batchGatewayFrom(config);
-    if (!batches) throw new Error('relabel --batch needs ANTHROPIC_API_KEY (with credits): it asks the labeller');
-    const r = await submitLabelBatch(library, batches, { sourceIds: values.all ? undefined : (values.source ?? []) });
-    console.log(
-      r.batchId
-        ? `Sent ${r.paragraphs} "not sure" paragraph(s) of ${r.sources} judgment(s) in ${r.requests} request(s), batch ${r.batchId}. Run \`pnpm library batches\` to apply the answers (usually within an hour, at most 24).`
-        : 'Nothing to send: no "not sure" paragraphs outside a batch already waiting.',
-    );
+    const sourceIds = values.all ? null : (values.source ?? []);
+    await runCli('relabel_batch', [{ key: 'batch', input: { sourceIds } }], { all: !!values.all });
   } else if (command === 'label-eval') {
     // Step 11: the labeller against the judgments whose labels the editor checked (nothing in the library changes).
     if (!deps.gateway) throw new Error('label-eval needs ANTHROPIC_API_KEY (with credits): it asks the labeller');
@@ -259,7 +247,6 @@ try {
           : `  ${r.externalId}: applied; ${r.placed} paragraph(s) placed, ${r.stillUnsure} still not sure, ${r.failed} request(s) failed; US$${((r.costMicroUsd ?? 0) / 1e6).toFixed(4)}`,
       );
   } else if (command === 'relabel') {
-    if (!deps.gateway) throw new Error('relabel needs ANTHROPIC_API_KEY (with credits): it asks the labeller');
     const ids = values.all
       ? (
           await library.query<{ id: string }>(
@@ -270,26 +257,14 @@ try {
           )
         ).rows.map((r) => r.id)
       : (values.source ?? []);
-    for (const id of ids) {
-      const t = Date.now();
-      console.log(
-        id,
-        JSON.stringify(await relabelSource(id, { ...deps, gateway: deps.gateway })),
-        `${(Date.now() - t) / 1000}s`,
-      );
-    }
+    await runCli('relabel', sourceItems(ids), { all: !!values.all });
   } else if (command === 'kanoon') {
-    const kanoon = kanoonFrom(config, usage);
-    for (const tid of values.tid ?? []) {
-      const t = Date.now();
-      const r = await ingestKanoonJudgment(Number(tid), {
-        ...deps,
-        kanoon,
-        storage: storageFrom(config),
-        cacheDays: config.KANOON_CACHE_DAYS,
-      });
-      console.log(tid, JSON.stringify(r), `${(Date.now() - t) / 1000}s`);
-    }
+    const tids = (values.tid ?? []).map(Number).filter((n) => Number.isInteger(n) && n > 0);
+    await runCli(
+      'kanoon',
+      tids.map((tid) => ({ key: `kanoon:${tid}`, input: { tid } })),
+      {},
+    );
   } else if (command === 'gaps') {
     const states =
       values.state === 'waiting' ? ['open', 'looking', 'loaded'] : values.state === 'all' ? null : [values.state!];
@@ -369,155 +344,31 @@ try {
       throw new Error('lookup needs --question "<text>" or --gap <id>');
     }
   } else if (command === 'reload') {
-    // Read the status before the split marks the source as processing.
-    for (const id of values.source ?? []) {
-      const t = Date.now();
-      const wasProvisional =
-        (await library.query<{ status: string }>('select status from sources where id = $1', [id])).rows[0]?.status ===
-        'provisional';
-      const split = await ingestSource(id, {
-        library,
-        storage: storageFrom(config),
-        allowFile: true,
-        progress: deps.progress,
-      });
-      if (split.kind === 'duplicate') {
-        console.log(id, `duplicate of ${split.duplicateOf}`);
-        continue;
-      }
-      // A source that was provisional (auto-loaded, not yet confirmed by the editor) stays provisional.
-      const done = await finishSource(id, { ...deps, provisional: wasProvisional });
-      console.log(
-        id,
-        `${split.units} units, ${split.removed} removed${split.missing.length ? `, MISSING sections ${split.missing.join(', ')}` : ''}`,
-        JSON.stringify(done),
-        `${(Date.now() - t) / 1000}s`,
-      );
-    }
+    await runCli('reload', sourceItems(values.source ?? []), {});
   } else if (command === 'resplit') {
-    const storage = storageFrom(config);
-    const rows = (
-      await library.query<{ id: string; title: string; url: string; storage_key: string }>(
-        `select id, title, url, storage_key from sources
-          where type = 'judgment' and origin = 'indian_kanoon' and status <> 'retired' and storage_key is not null
+    // Kanoon judgments (from the stored JSON) and official or uploaded PDFs, read again from storage; only those
+    // whose paragraphs change are rewritten.
+    const ids = (
+      await library.query<{ id: string }>(
+        `select id from sources
+          where type = 'judgment' and status <> 'retired' and storage_key is not null
+            and (origin = 'indian_kanoon' or (origin in ('court_site', 'upload') and storage_key like '%.pdf'))
             and ($1::uuid[] is null or id = any($1)) order by title`,
         [values.source?.length ? values.source : null],
       )
-    ).rows;
-    let changed = 0;
-    for (const src of rows) {
-      const raw = JSON.parse(new TextDecoder().decode(await storage.get(src.storage_key))) as KanoonDoc;
-      const fresh = splitJudgment(kanoonToJudgment(raw)).chunks.map((c) => c.text);
-      const stored = (
-        await library.query<{ text: string }>('select text from chunks where source_id = $1 order by seq', [src.id])
-      ).rows.map((r) => r.text);
-      if (fresh.length === stored.length && fresh.every((t, i) => t === stored[i])) continue;
-      const tid = Number(/\/doc\/(\d+)\//.exec(src.url)?.[1]);
-      // The stored copy stands in for Kanoon, so nothing is fetched or billed.
-      const fromStorage = { search: async () => [], doc: async () => raw } satisfies Kanoon;
-      const r = await ingestKanoonJudgment(
-        tid,
-        { ...deps, kanoon: fromStorage, storage, cacheDays: config.KANOON_CACHE_DAYS },
-        { knownName: src.title, nameVerified: true },
-      );
-      changed++;
-      console.log(`  ${src.title}: ${stored.length} → ${r.paragraphs} paragraphs`);
-    }
-    // Official and uploaded PDFs, read again from storage.
-    const pdfs = (
-      await library.query<{
-        id: string;
-        title: string;
-        url: string | null;
-        storage_key: string;
-        origin: 'court_site' | 'upload';
-        citation: string | null;
-        court: string | null;
-        decided: string | null;
-        status: string;
-      }>(
-        `select id, title, url, storage_key, origin, citation, court, to_char(decided_on, 'YYYY-MM-DD') as decided, status from sources
-          where type = 'judgment' and origin in ('court_site', 'upload') and status <> 'retired' and storage_key like '%.pdf'
-            and ($1::uuid[] is null or id = any($1)) order by title`,
-        [values.source?.length ? values.source : null],
-      )
-    ).rows;
-    for (const src of pdfs) {
-      const bytes = await storage.get(src.storage_key);
-      const hint = { caseName: src.title, decidedOn: src.decided, court: src.court };
-      // Who wrote each paragraph matters as much as its words ("held" needs the majority).
-      const fresh = splitJudgment(pdfToJudgment(await pdfLines(bytes), hint)).chunks.map(
-        (c) => `${c.text}|${c.opinion}|${c.judge}`,
-      );
-      const stored = (
-        await library.query<{ key: string }>(
-          "select text || '|' || coalesce(opinion::text, 'null') || '|' || coalesce(judge, 'null') as key from chunks where source_id = $1 order by seq",
-          [src.id],
-        )
-      ).rows.map((r) => r.key);
-      const same = fresh.length === stored.length && fresh.every((t, i) => t === stored[i]);
-      if (same) continue;
-      const r = await loadJudgmentPdf(
-        { bytes, url: src.url, origin: src.origin, citation: src.citation, hint },
-        { ...deps, storage },
-        { replace: src.id, resplit: true, provisional: src.status === 'provisional' },
-      );
-      changed++;
-      console.log(`  ${src.title}: ${stored.length} → ${fresh.length} chunks; ${describe(r)}`);
-    }
-    console.log(`${changed} of ${rows.length + pdfs.length} judgments re-split.`);
+    ).rows.map((r) => r.id);
+    await runCli('resplit', sourceItems(ids), {});
   } else if (command === 'official') {
-    const escr = escrFrom(storageFrom(config), config);
-    const rows = (
-      await library.query<{ id: string; title: string; year: number | null; decided: string | null }>(
-        `select id, title, extract(year from decided_on)::int as year, to_char(decided_on, 'YYYY-MM-DD') as decided from sources
+    const ids = (
+      await library.query<{ id: string }>(
+        `select id from sources
           where type = 'judgment' and origin = 'indian_kanoon' and status <> 'retired' and court_level = 'supreme_court'
             and ($1::uuid[] is null or id = any($1)) order by decided_on nulls last, title`,
         [values.source?.length ? values.source : null],
       )
-    ).rows;
-    const tally = new Map<string, number>();
-    const count = (k: string) => tally.set(k, (tally.get(k) ?? 0) + 1);
-    for (const src of rows) {
-      const label = `${src.title}${src.year ? ` (${src.year})` : ''}`;
-      if (!src.year) {
-        count('no date');
-        console.log(`  ${label}: no decision date; skipped`);
-        continue;
-      }
-      const candidates = await escr.candidates(src.year);
-      const record =
-        pickEscrRecord(src.title, candidates, { year: src.year }) ??
-        (src.decided ? pickEscrByDate(src.title, candidates, src.decided) : null);
-      if (!record) {
-        count('not in the official report');
-        console.log(`  ${label}: not found in the official report`);
-        continue;
-      }
-      if (values.dry) {
-        count('found');
-        console.log(`  ${label}: ${record.citation ?? ''} ${record.neutralCitation ?? ''} — ${record.title}`);
-        continue;
-      }
-      const t = Date.now();
-      try {
-        const r = await loadOfficial(escr, record, src.title, src.id);
-        count(
-          r.kind === 'loaded'
-            ? r.replaced
-              ? 'official text in use'
-              : 'loaded'
-            : r.kind === 'kept_existing'
-              ? 'scan kept beside'
-              : r.kind,
-        );
-        console.log(`  ${label}: ${describe(r)} (${(Date.now() - t) / 1000}s)`);
-      } catch (err) {
-        count('failed');
-        console.log(`  ${label}: FAILED ${err instanceof Error ? err.message : String(err)}`);
-      }
-    }
-    console.log([...tally.entries()].map(([k, n]) => `${n} ${k}`).join(', ') || 'Nothing to do.');
+    ).rows.map((r) => r.id);
+    if (values.dry) await dryCli('official', sourceItems(ids));
+    else await runCli('official', sourceItems(ids), {});
   } else if (command === 'link-cases') {
     // Leading cases to topics (EXP-1, the lecture's must-cover cases): from the pack's note on each case, by code
     // (packages/legal case-links). Links are added unconfirmed: the law expert confirms each one. --dry lists only.
@@ -764,159 +615,100 @@ try {
     const file = path.resolve(process.env.INIT_CWD ?? process.cwd(), values.file);
     const pack = Pack.parse(JSON.parse(fs.readFileSync(file, 'utf8')));
     console.log(
-      `${pack.course} (${pack.outline}): ${pack.acts.length} Acts, ${pack.cases.length} cases${values.dry ? ' — dry run' : ''}`,
+      `${pack.course} (${pack.outline}): ${pack.acts.length} Acts, ${pack.cases.length} cases${values.dry ? ' (dry run)' : ''}`,
     );
-    const storage = storageFrom(config);
-    let failures = 0;
-
-    if (values.only !== 'cases') {
-      const indiaCode = indiaCodeFrom(config);
-      const have = (
-        await library.query<{ act_name: string | null; act_year: number | null }>(
-          "select distinct act_name, act_year from sources where type = 'act' and status <> 'retired'",
-        )
-      ).rows;
-      for (const a of pack.acts) {
-        const label = `${a.name}, ${a.year}`;
-        if (
-          have.some((h) => h.act_name && sameAct(h.act_name, a.name) && (h.act_year === null || h.act_year === a.year))
-        ) {
-          console.log(`  act  ${label}: already in the library`);
-          continue;
-        }
-        const pick = pickAct({ name: a.name, year: a.year }, await indiaCode.findCentralActs(a.name));
-        if (pick.kind !== 'one') {
-          failures++;
-          console.log(
-            `  act  ${label}: NOT LOADED (${pick.kind})${pick.kind === 'ambiguous' ? ` ${pick.acts.map((x) => x.pageUrl).join(' ')}` : ''}`,
-          );
-          continue;
-        }
-        if (values.dry) {
-          console.log(`  act  ${label}: found ${pick.act.title} (${pick.act.pageUrl})`);
-          continue;
-        }
-        const t = Date.now();
-        // A person listed this Act by name and year, so the official text goes live like any official upload.
-        const r = await loadIndiaCodeAct(pick.act, { ...deps, storage, indiaCode }, { provisional: false });
-        const gaps =
-          r.kind === 'loaded' && r.missing.length
-            ? ` — MISSING sections ${r.missing.slice(0, 12).join(', ')}${r.missing.length > 12 ? '…' : ''}`
-            : '';
-        if (r.kind === 'no_pdf' || gaps) failures++;
-        console.log(
-          `  act  ${label}: ${r.kind === 'loaded' ? `${r.units} sections` : r.kind}${'sourceId' in r ? ` ${r.sourceId}` : ''}${gaps} (${(Date.now() - t) / 1000}s)`,
-        );
-      }
-    }
-
-    if (values.only !== 'acts') {
-      const kanoon = kanoonFrom(config, usage);
-      const escr = escrFrom(storage, config);
-      const have = (
-        await library.query<{ title: string }>(
-          "select title from sources where type = 'judgment' and status <> 'retired'",
-        )
-      ).rows;
-      for (const c of pack.cases) {
-        const label = `${c.name}${c.year ? ` (${c.year})` : ''}`;
-        if (
-          have.some(
-            (h) =>
-              (c.titleWords?.length
-                ? c.titleWords.every((w) => h.title.toLowerCase().includes(w.toLowerCase()))
-                : caseMatches(c.name, h.title)) && !/\b(?:and|&)$/i.test(h.title.trim()),
+    const items: LoadItem[] = [
+      ...(values.only === 'cases' ? [] : pack.acts).map((a) => ({
+        key: `act:${a.name}, ${a.year}`,
+        input: { kind: 'act', act: a },
+      })),
+      ...(values.only === 'acts' ? [] : pack.cases).map((c) => ({
+        key: `case:${c.name}${c.year ? ` (${c.year})` : ''}`,
+        input: { kind: 'case', case: c },
+      })),
+    ];
+    if (values.dry) await dryCli('pack', items);
+    else {
+      const run = await runCli('pack', items, {
+        file: path.relative(process.cwd(), file),
+        course: pack.course,
+        only: values.only ?? null,
+      });
+      if (run) {
+        const editor = (
+          await library.query<{ key: string; detail: string | null }>(
+            `select key, coalesce(detail, outcome) as detail from ingest_run_items
+              where run_id = $1 and (status = 'failed' or outcome = any($2)) order by seq`,
+            [run.runId, [...NEEDS_EDITOR]],
           )
-        ) {
-          console.log(`  case ${label}: already in the library`);
-          continue;
-        }
-        // The official report first (HLD D25). A typeset copy is loaded as it is; a scan has reading errors, so the
-        // Kanoon text is preferred and the scan kept beside it (or, when Kanoon lacks the case, the scan is loaded).
-        const caseName = c.name.replace(/\s+vs\.?\s+/i, ' v. ').trim();
-        const record =
-          c.court === 'SC' && c.year
-            ? pickEscrRecord(c.name, await escr.candidates(c.year), { year: c.year, titleWords: c.titleWords })
-            : null;
-        let scan: EscrRecord | null = null;
-        if (record) {
-          if (values.dry) {
-            console.log(
-              `  case ${label}: official ${record.citation ?? ''} ${record.neutralCitation ?? ''} — ${record.title}`,
-            );
-            continue;
-          }
-          if (!(await pdfIsScanned((await escr.pdf(record)).bytes))) {
-            const t = Date.now();
-            try {
-              const r = await loadOfficial(escr, record, caseName, null);
-              have.push({ title: caseName });
-              console.log(`  case ${label}: ${describe(r)} (${(Date.now() - t) / 1000}s)`);
-            } catch (err) {
-              failures++;
-              console.log(`  case ${label}: FAILED ${err instanceof Error ? err.message : String(err)}`);
-            }
-            continue;
-          }
-          scan = record;
-        }
-        const q = c.titleWords?.length ? `title: ${c.titleWords.join(' ')}` : titleQuery(c.name);
-        const doctypes = c.court === 'SC' ? 'supremecourt' : 'judgments';
-        const pick = (h: Awaited<ReturnType<typeof kanoon.search>>) =>
-          pickCaseHit(c.name, h, { year: c.year, court: c.court === 'SC' ? 'SC' : null, titleWords: c.titleWords });
-        let hits = await kanoon.search(q, { doctypes });
-        let hit = pick(hits);
-        // Kanoon's title index misses some cases ("Vidya Devi"): try the same words as a full-text search.
-        if (!hit) {
-          hits = await kanoon.search(q.replace(/^title:\s*/, ''), { doctypes });
-          hit = pick(hits);
-        }
-        if (!hit && scan) {
-          const r = await loadOfficial(escr, scan, caseName, null);
-          have.push({ title: caseName });
-          console.log(`  case ${label}: not on Kanoon; ${describe(r)}`);
-          continue;
-        }
-        if (!hit) {
-          failures++;
-          console.log(
-            `  case ${label}: NOT FOUND in the official report or on Kanoon (${q}; ${hits.length} hits: ${hits
-              .slice(0, 3)
-              .map((h) => h.title)
-              .join(' | ')})`,
-          );
-          continue;
-        }
-        const yearOff = c.year && !hit.publishdate?.startsWith(String(c.year)) ? ` — YEAR ${hit.publishdate}` : '';
-        if (values.dry) {
-          console.log(`  case ${label}: ${hit.tid} ${hit.title}${yearOff}`);
-          continue;
-        }
-        const t = Date.now();
-        try {
-          const r = await ingestKanoonJudgment(
-            hit.tid,
-            { ...deps, kanoon, storage, cacheDays: config.KANOON_CACHE_DAYS },
-            { knownName: c.name, nameVerified: !c.titleWords?.length },
-          );
-          have.push({ title: r.caseName });
-          console.log(
-            `  case ${label}: ${r.caseName}, ${r.paragraphs} paragraphs${yearOff} (${(Date.now() - t) / 1000}s)`,
-          );
-          if (scan) console.log(`    ${describe(await loadOfficial(escr, scan, r.caseName, r.sourceId))}`);
-        } catch (err) {
-          failures++;
-          console.log(`  case ${label}: FAILED ${err instanceof Error ? err.message : String(err)}`);
+        ).rows;
+        if (editor.length) {
+          console.log(`${editor.length} item(s) need the library editor:`);
+          for (const e of editor) console.log(`  ${e.key}: ${e.detail}`);
+          process.exitCode = 2;
         }
       }
     }
-    if (failures) {
-      console.log(`${failures} item(s) need the library editor.`);
-      process.exitCode = 2;
+  } else if (command === 'runs') {
+    // Step 12: the logbook of loads. --run shows one; --retry loads its failed and unstarted items again.
+    if (values.retry) {
+      const run = (await listRuns(library, { id: values.retry }))[0];
+      if (!run) throw new Error(`run ${values.retry} not found`);
+      const a = adapters[run.adapter];
+      if (!a)
+        throw new Error(
+          `run ${values.retry} (${run.adapter}) was started by the worker: it retries its own jobs, and the editor can press "Load again"`,
+        );
+      const s = await retryRun(library, values.retry, a.handler, { usage, log: (l) => console.log(l) });
+      if (s) printSummary(s);
+      else console.log('Nothing to retry: every item of that run is done or skipped.');
+    } else {
+      const rows = await listRuns(library, { id: values.run, limit: Number(values.limit ?? 20) });
+      if (!rows.length) console.log('No loads recorded yet.');
+      for (const r of rows) {
+        const c = r.counts;
+        console.log(
+          `${r.id}  ${ago(r.startedAt)}  ${r.adapter} v${r.adapterVersion} (${r.startedBy})  ${r.status.toUpperCase()}  ${c.items ?? 0} item(s): ${c.done ?? 0} done, ${c.skipped ?? 0} skipped, ${c.failed ?? 0} failed, ${c.pending ?? 0} not tried  ${usd(r.costMicroUsd)}${r.finishedAt ? `  ${Math.round((r.finishedAt.getTime() - r.startedAt.getTime()) / 1000)}s` : ''}`,
+        );
+        if (!values.run) continue;
+        if (r.retryOf) console.log(`  retry of ${r.retryOf}`);
+        console.log(`  arguments ${JSON.stringify(r.args)}`);
+        if (r.note) console.log(`  ${r.note}`);
+        if (c.outcomes && Object.keys(c.outcomes).length)
+          console.log(
+            `  outcomes: ${Object.entries(c.outcomes)
+              .map(([k, n]) => `${n} ${k}`)
+              .join(', ')}`,
+          );
+        const extra = Object.entries(c).filter(
+          ([k]) => !['items', 'done', 'skipped', 'failed', 'pending', 'outcomes'].includes(k),
+        );
+        if (extra.length) console.log(`  batch answers: ${extra.map(([k, n]) => `${k} ${n}`).join(', ')}`);
+        const q = qualityLine(r.quality);
+        if (q) console.log(`  wrote ${q}`);
+        const items = (
+          await library.query<{
+            key: string;
+            status: string;
+            outcome: string | null;
+            detail: string | null;
+            error_code: string | null;
+            error: string | null;
+            cost: string;
+          }>(
+            `select key, status, outcome, detail, error_code, error, cost_micro_usd as cost from ingest_run_items where run_id = $1 order by seq`,
+            [r.id],
+          )
+        ).rows;
+        for (const i of items)
+          console.log(
+            `  [${i.status}] ${i.key}: ${i.status === 'failed' ? `${i.error_code} ${i.error}` : (i.detail ?? i.outcome ?? '')}${Number(i.cost) ? ` (${usd(Number(i.cost))})` : ''}`,
+          );
+      }
     }
   } else {
     console.error(
-      'Usage: pnpm library finish (--all | --source <id>) | relabel (--all | --source <id>) [--batch] | batches | kanoon --tid <n> | gaps [--state …] | lookup (--question "…" [--as <email>] | --gap <id>) | pack --file <pack.json> [--only acts|cases] [--dry] | official [--source <id>] [--dry] | terms [--grant <key> --credit "…" --ref "…"] | identifiers [--source <id>] [--acts] [--dry] | duplicates [--source <id>] [--dry]',
+      'Usage: pnpm library finish (--all | --source <id>) | relabel (--all | --source <id>) [--batch] | batches | kanoon --tid <n> | gaps [--state …] | lookup (--question "…" [--as <email>] | --gap <id>) | pack --file <pack.json> [--only acts|cases] [--dry] | official [--source <id>] [--dry] | terms [--grant <key> --credit "…" --ref "…"] | identifiers [--source <id>] [--acts] [--dry] | duplicates [--source <id>] [--dry] | runs [--run <id>] [--retry <id>]',
     );
     process.exitCode = 1;
   }

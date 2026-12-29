@@ -28,6 +28,7 @@ import { JobTimeoutError, withDeadline } from './deadline.ts';
 import { withSignal } from '../services/llm-gateway/index.ts';
 import { withTenant } from '@nyaai/db';
 import { startJobLog } from './log.ts';
+import { runLoad, type ItemResult } from '../services/ingest/runs.ts';
 
 export interface IngestProcessorDeps {
   library: pg.Pool;
@@ -45,6 +46,8 @@ export interface IngestProcessorDeps {
   /** Jobs acting for a teacher (her own notes) run as nyaai_worker with her identity. */
   worker?: pg.Pool;
   voyageFor?: (usage: UsageSink) => Voyage;
+  /** Indian Kanoon with a job's own usage sink, so its cost goes to the job's run (step 12). */
+  kanoonFor?: (usage: UsageSink) => Kanoon | null;
   /** Relevance floor for searches made for a teacher (the syllabus source check). */
   minScore?: number;
   /** The job's time limit (ms); lookups inside it stop a little earlier, so their results are saved in time. */
@@ -59,6 +62,33 @@ export function ingestErrorCode(err: unknown): string {
   const name = (err as Error)?.name;
   return name && name !== 'Error' ? name : 'INGEST_FAILED';
 }
+
+/**
+ * What a library job did, for its run in the logbook (step 12): an outcome word and the works it wrote. Only fields
+ * about the library are kept as the item's input (no teacher or course ids).
+ */
+export function jobOutcome(name: string, data: IngestJobData, result: unknown): ItemResult {
+  const r = (result ?? {}) as {
+    kind?: string;
+    status?: string;
+    state?: string;
+    sourceId?: string;
+    loadedSourceIds?: string[];
+  };
+  const own = ['ingest.source', 'ingest.finish', 'ingest.judgment'].includes(name) ? data.sourceId : null;
+  return {
+    outcome: r.kind ?? r.status ?? r.state ?? 'done',
+    sourceIds: [own, r.sourceId, ...(r.loadedSourceIds ?? [])],
+    skipped: r.kind === 'duplicate',
+  };
+}
+const libraryInput = (d: IngestJobData) => ({
+  sourceId: d.sourceId ?? null,
+  tid: d.tid ?? null,
+  gapId: d.gapId ?? null,
+  replace: d.replace ?? null,
+  official: d.official ?? null,
+});
 
 const JOBS = new Set([
   'ingest.source',
@@ -94,12 +124,14 @@ export function ingestProcessor(deps: IngestProcessorDeps) {
       if (requestedBy) await publishEvent(deps.publisher, requestedBy, { type: 'ingest.progress', sourceId, stage });
     };
     const INGEST_TIMEOUT_MS = deps.timeoutMs;
-    const work = async (signal: AbortSignal) => {
+    // `usage` is the job's run's sink (step 12), so what each AI, Voyage or Kanoon call costs goes to the run.
+    const work = async (signal: AbortSignal, usage: UsageSink) => {
+      const kanoon = deps.kanoonFor ? deps.kanoonFor(usage) : deps.kanoon;
       const finishDeps = {
         library,
-        voyage: deps.voyage,
+        voyage: deps.voyageFor ? deps.voyageFor(usage) : deps.voyage,
         gateway: deps.gateway ? withSignal(deps.gateway, signal) : null,
-        usage: deps.usage,
+        usage,
         embedModel: deps.embedModel,
         progress,
       };
@@ -120,7 +152,7 @@ export function ingestProcessor(deps: IngestProcessorDeps) {
           ...finishDeps,
           gateway: null,
           storage: deps.storage,
-          kanoon: deps.kanoon,
+          kanoon,
           indiaCode: deps.indiaCode,
           web: deps.web,
           cacheDays: deps.cacheDays,
@@ -143,7 +175,7 @@ export function ingestProcessor(deps: IngestProcessorDeps) {
         const lookup = createGapLookup({
           ...finishDeps,
           storage: deps.storage,
-          kanoon: deps.kanoon,
+          kanoon,
           indiaCode: deps.indiaCode,
           web: deps.web,
           cacheDays: deps.cacheDays,
@@ -180,10 +212,10 @@ export function ingestProcessor(deps: IngestProcessorDeps) {
         }
       }
       if (job.name === 'ingest.kanoon') {
-        if (!deps.kanoon || !tid) throw new Error('Indian Kanoon is not configured, or the job has no document id');
+        if (!kanoon || !tid) throw new Error('Indian Kanoon is not configured, or the job has no document id');
         return ingestKanoonJudgment(tid, {
           ...finishDeps,
-          kanoon: deps.kanoon,
+          kanoon,
           storage: deps.storage,
           cacheDays: deps.cacheDays,
         });
@@ -220,7 +252,35 @@ export function ingestProcessor(deps: IngestProcessorDeps) {
     };
 
     try {
-      const result = await withDeadline(deps.timeoutMs, 'INGEST_TIMEOUT', work);
+      let result: unknown;
+      if (job.name === 'ingest.upload') {
+        // A teacher's own note: private to her, not a library load.
+        result = await withDeadline(deps.timeoutMs, 'INGEST_TIMEOUT', (signal) => work(signal, deps.usage));
+      } else {
+        // Every library job is a one-item run in the logbook (step 12): its outcome, works, cost and error.
+        let thrown: unknown = null;
+        await runLoad(
+          library,
+          {
+            adapter: job.name,
+            version: '1',
+            startedBy: 'worker',
+            args: { jobId: job.id ?? null, attempt: job.attemptsMade + 1 },
+          },
+          [{ key: `job:${job.id ?? 'unknown'}`, input: libraryInput(job.data) }],
+          async (_input, ctx) => {
+            try {
+              result = await withDeadline(deps.timeoutMs, 'INGEST_TIMEOUT', (signal) => work(signal, ctx.usage));
+            } catch (err) {
+              thrown = err;
+              throw err;
+            }
+            return jobOutcome(job.name, job.data, result);
+          },
+          { usage: deps.usage, stopAfter: 0 },
+        );
+        if (thrown) throw thrown;
+      }
       await log.completed();
       logger.info({ job: job.name, sourceId, tid, result }, 'ingestion finished');
       return result;

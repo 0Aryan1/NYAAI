@@ -9,8 +9,9 @@ import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { createPool } from '@nyaai/db';
 import { loadConfig } from '../src/config.ts';
-import { createStorage } from '../src/services/storage/index.ts';
-import { ingestSource } from '../src/services/ingest/source.ts';
+import { noUsage } from '../src/services/usage/index.ts';
+import { runLoad } from '../src/services/ingest/runs.ts';
+import { loadAdapters } from './load-adapters.ts';
 
 const { values: a } = parseArgs({
   options: {
@@ -38,13 +39,6 @@ const url = a.file
     ).href
   : a.url!;
 const library = createPool(config.DATABASE_URL_LIBRARY!, 2);
-const storage = createStorage({
-  endpoint: config.S3_ENDPOINT,
-  region: config.S3_REGION,
-  bucket: config.S3_BUCKET,
-  accessKeyId: config.S3_ACCESS_KEY_ID,
-  secretAccessKey: config.S3_SECRET_ACCESS_KEY,
-});
 
 try {
   const title = a.title ?? (a.year ? `${a.act}, ${a.year}` : a.act);
@@ -64,14 +58,30 @@ try {
         [a.type, a.origin, title, a.act, a.year ? Number(a.year) : null, url],
       )
     ).rows[0]!.id;
-  const started = Date.now();
-  const result = await ingestSource(sourceId, {
+  // Recorded in the logbook (step 12) like every load; `pnpm library runs --retry <run>` loads it again.
+  const adapter = loadAdapters(config, { library, progress: (s) => console.log(`  ${s}…`) }).statute_file!;
+  const run = await runLoad(
     library,
-    storage,
-    allowFile: true,
-    progress: (s) => console.log(`  ${s}…`),
-  });
-  console.log(JSON.stringify({ sourceId, ...result, seconds: (Date.now() - started) / 1000 }, null, 2));
+    {
+      adapter: 'statute_file',
+      version: adapter.version,
+      args: { url, act: a.act, year: a.year ?? null, type: a.type, origin: a.origin },
+    },
+    [{ key: `source:${sourceId}`, input: { sourceId } }],
+    adapter.handler,
+    { usage: noUsage, log: (l) => console.log(l) },
+  );
+  console.log(
+    JSON.stringify(
+      { sourceId, run: run.runId, status: run.status, ...run.counts.outcomes, seconds: run.seconds },
+      null,
+      2,
+    ),
+  );
+  if (run.errors.length) {
+    console.error(run.errors[0]!.message);
+    process.exitCode = 1;
+  }
 } finally {
   await library.end();
 }

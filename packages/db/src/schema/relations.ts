@@ -1,5 +1,5 @@
 import { relations } from "drizzle-orm/relations";
-import { colleges, inviteAllowlist, users, consents, templates, courses, lectures, slides, slideVersions, sources, ingestRuns, researchRuns, researchQuestions, evidenceItems, citations, legalConcepts, conceptLinks, lectureInputs, coverageItems, courseUnits, caseTreatments, uploads, teacherProfiles, libraryGaps, sourceCopies, chunks, sourceIdentifiers, sourceLinks, duplicatePairs, aiBatches, lawMappings, lawMappingItems, libraryGapAskers, aiBatchItems } from "./schema";
+import { colleges, inviteAllowlist, users, consents, templates, courses, lectures, slides, slideVersions, sources, ingestRuns, researchRuns, researchQuestions, evidenceItems, citations, legalConcepts, conceptLinks, lectureInputs, coverageItems, courseUnits, caseTreatments, uploads, teacherProfiles, libraryGaps, sourceCopies, chunks, sourceIdentifiers, sourceLinks, duplicatePairs, aiBatches, lawMappings, lawMappingItems, libraryGapAskers, aiBatchItems, ingestRunItems } from "./schema";
 
 export const inviteAllowlistRelations = relations(inviteAllowlist, ({one}) => ({
 	college: one(colleges, {
@@ -141,10 +141,19 @@ export const sourcesRelations = relations(sources, ({one, many}) => ({
 	}),
 }));
 
-export const ingestRunsRelations = relations(ingestRuns, ({many}) => ({
+export const ingestRunsRelations = relations(ingestRuns, ({one, many}) => ({
 	sources: many(sources),
 	sourceCopies: many(sourceCopies),
+	ingestRun: one(ingestRuns, {
+		fields: [ingestRuns.retryOf],
+		references: [ingestRuns.id],
+		relationName: "ingestRuns_retryOf_ingestRuns_id"
+	}),
+	ingestRuns: many(ingestRuns, {
+		relationName: "ingestRuns_retryOf_ingestRuns_id"
+	}),
 	aiBatches: many(aiBatches),
+	ingestRunItems: many(ingestRunItems),
 }));
 
 export const researchQuestionsRelations = relations(researchQuestions, ({one, many}) => ({
@@ -399,5 +408,12 @@ export const aiBatchItemsRelations = relations(aiBatchItems, ({one}) => ({
 	aiBatch: one(aiBatches, {
 		fields: [aiBatchItems.batchId],
 		references: [aiBatches.id]
+	}),
+}));
+
+export const ingestRunItemsRelations = relations(ingestRunItems, ({one}) => ({
+	ingestRun: one(ingestRuns, {
+		fields: [ingestRunItems.runId],
+		references: [ingestRuns.id]
 	}),
 }));

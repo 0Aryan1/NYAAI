@@ -136,6 +136,7 @@ export async function startWorker(config: Config, logger: Logger): Promise<Runni
         cacheDays: config.KANOON_CACHE_DAYS,
         worker,
         voyageFor: (u) => voyageFrom(config, u),
+        kanoonFor: (u) => (config.INDIAN_KANOON_TOKEN && !config.E2E_FAKE_AI ? kanoonFrom(config, u) : null),
         minScore: config.RERANK_MIN_SCORE,
         timeoutMs: config.INGEST_TIMEOUT_MIN * 60_000,
       }),
