@@ -71,8 +71,11 @@ export const TextOrigin = z.enum(['born_digital', 'official_text_layer', 'our_oc
 export type TextOrigin = z.infer<typeof TextOrigin>;
 
 export const DateKind = z.enum(['decided', 'assented', 'in_force', 'published', 'sitting', 'notified', 'as_on']);
+export type DateKind = z.infer<typeof DateKind>;
 export const DecisionKind = z.enum(['judgment', 'order', 'reference_answered', 'procedural']);
+export type DecisionKind = z.infer<typeof DecisionKind>;
 export const JudgmentPart = z.enum(['judgment', 'editorial', 'record']);
+export type JudgmentPart = z.infer<typeof JudgmentPart>;
 export const UnitKind = z.enum([
   'section',
   'subsection',
@@ -90,6 +93,7 @@ export const UnitKind = z.enum([
   'schedule',
   'form',
 ]);
+export type UnitKind = z.infer<typeof UnitKind>;
 export const IdentifierScheme = z.enum([
   'neutral',
   'scr',
@@ -105,6 +109,7 @@ export const IdentifierScheme = z.enum([
   'escr_path',
   'gazette',
 ]);
+export type IdentifierScheme = z.infer<typeof IdentifierScheme>;
 export const LinkKind = z.enum([
   'cites',
   'applies',
@@ -117,6 +122,7 @@ export const LinkKind = z.enum([
   'connected_with',
   'draft_of',
 ]);
+export type LinkKind = z.infer<typeof LinkKind>;
 
 const isoDate = z.iso.date();
 const text = z.string().trim().min(1);
@@ -131,6 +137,11 @@ export const JudgmentDetails = z.strictObject({
   keywords: z.array(text).optional(),
   issue: text.optional(),
 });
+export type JudgmentDetails = z.infer<typeof JudgmentDetails>;
+/**
+ * `actNo` and `actYear` are the Act's own number ("Act No. 4 of 2016"); the year of the number can differ from the
+ * year in its name (the Commercial Courts Act, 2015). The work's address is made from them: `in/act/2016-4`.
+ */
 export const ActDetails = z.strictObject({
   actNo: z.number().int().positive().optional(),
   actYear: z.number().int().min(1800).max(2100).optional(),
@@ -138,7 +149,9 @@ export const ActDetails = z.strictObject({
   shortTitle: text.optional(),
   ministry: text.optional(),
 });
+export type ActDetails = z.infer<typeof ActDetails>;
 export const ConstitutionDetails = z.strictObject({ asOn: isoDate });
+export type ConstitutionDetails = z.infer<typeof ConstitutionDetails>;
 export const InstrumentDetails = z.strictObject({
   issuedBy: text.optional(),
   number: text.optional(),
@@ -146,22 +159,26 @@ export const InstrumentDetails = z.strictObject({
   underSection: text.optional(),
   gazetteRef: text.optional(),
 });
+export type InstrumentDetails = z.infer<typeof InstrumentDetails>;
 export const DebateDetails = z.strictObject({
   volume: z.number().int().positive(),
   sittingOn: isoDate,
   sittingNo: z.number().int().positive().optional(),
 });
+export type DebateDetails = z.infer<typeof DebateDetails>;
 export const LawCommissionDetails = z.strictObject({
   reportNo: z.number().int().positive(),
   commission: text.optional(),
   submittedOn: isoDate.optional(),
   subject: text.optional(),
 });
+export type LawCommissionDetails = z.infer<typeof LawCommissionDetails>;
 export const CommitteeDetails = z.strictObject({
   committee: text,
   chair: text.optional(),
   submittedOn: isoDate.optional(),
 });
+export type CommitteeDetails = z.infer<typeof CommitteeDetails>;
 export const PaperDetails = z.strictObject({
   authors: z.array(text).min(1),
   journal: text.optional(),
@@ -171,6 +188,7 @@ export const PaperDetails = z.strictObject({
   doi: text.optional(),
   oaStatus: z.enum(['gold', 'green', 'hybrid', 'bronze', 'diamond', 'closed']).optional(),
 });
+export type PaperDetails = z.infer<typeof PaperDetails>;
 const NoDetails = z.strictObject({});
 
 const detailsByType: Record<SourceType, z.ZodType> = {

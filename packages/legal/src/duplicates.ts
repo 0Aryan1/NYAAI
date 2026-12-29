@@ -18,41 +18,6 @@ export const DUPLICATE_SIGNALS = [
 ] as const;
 export type DuplicateSignal = (typeof DUPLICATE_SIGNALS)[number];
 
-const S = String.raw`\s*`;
-const N = String.raw`(\d+)`;
-const Y = String.raw`(\d{4})`;
-const V = String.raw`(\d{1,2})`;
-
-/**
- * Law-report citations in a citation line, as keys that are the same however the report is written:
- * "AIR 1984 SC 1622", "AIR1984SC1622" and (on a Supreme Court judgment) "1984 AIR 1622" are all `air/1984/sc/1622`;
- * "[1985] 1 SCR 88", "1985 SCR (1) 88" and "(1985) 1 SCR 88" are all `scr/1985/1/88`. Reports read: AIR, SCR, SCC,
- * SCALE and the Supreme Court's neutral citation (INSC). Anything else is ignored, not guessed.
- */
-export function citationKeys(line: string | null | undefined, opts: { supremeCourt?: boolean } = {}): string[] {
-  if (!line) return [];
-  const t = line.toUpperCase().replace(/\./g, '');
-  const keys = new Set<string>();
-  const n = (x: string) => String(Number(x));
-  const each = (re: string, key: (m: RegExpExecArray) => string) => {
-    for (const m of t.matchAll(new RegExp(re, 'g'))) keys.add(key(m as RegExpExecArray));
-  };
-  each(String.raw`\bAIR${S}${Y}${S}([A-Z]{2,8})${S}${N}`, (m) => `air/${m[1]}/${m[2]!.toLowerCase()}/${n(m[3]!)}`);
-  // "1984 AIR 1622": the court is left out; Kanoon writes Supreme Court reports this way.
-  if (opts.supremeCourt) each(String.raw`\b${Y}${S}AIR${S}${N}`, (m) => `air/${m[1]}/sc/${n(m[2]!)}`);
-  each(String.raw`\(${S}${Y}${S}\)${S}${V}${S}SCC${S}${N}`, (m) => `scc/${m[1]}/${n(m[2]!)}/${n(m[3]!)}`);
-  each(String.raw`\[${S}${Y}${S}\]${S}${V}${S}SCR${S}${N}`, (m) => `scr/${m[1]}/${n(m[2]!)}/${n(m[3]!)}`);
-  each(String.raw`\(${S}${Y}${S}\)${S}${V}${S}SCR${S}${N}`, (m) => `scr/${m[1]}/${n(m[2]!)}/${n(m[3]!)}`);
-  each(String.raw`\b${Y}${S}SCR${S}\(${S}${V}${S}\)${S}${N}`, (m) => `scr/${m[1]}/${n(m[2]!)}/${n(m[3]!)}`);
-  each(
-    String.raw`\(?${S}${Y}${S}\)?${S}\(${S}${V}${S}\)${S}SCALE${S}${N}`,
-    (m) => `scale/${m[1]}/${n(m[2]!)}/${n(m[3]!)}`,
-  );
-  each(String.raw`\(${S}${Y}${S}\)${S}${V}${S}SCALE${S}${N}`, (m) => `scale/${m[1]}/${n(m[2]!)}/${n(m[3]!)}`);
-  each(String.raw`\b${Y}${S}INSC${S}${N}`, (m) => `insc/${m[1]}/${n(m[2]!)}`);
-  return [...keys];
-}
-
 export interface JudgmentForMatch {
   id: string;
   title: string;

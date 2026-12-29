@@ -14,6 +14,12 @@ import { ExternalServiceError } from '../../errors.ts';
 export interface IndiaCodeAct extends ActCandidate {
   itemId: string;
   actNumber: string | null;
+  /**
+   * The year of the Act's number ("Act No. 4 of 2016"), which can differ from the year in its name (2015). India
+   * Code's enactment date is not kept: for the Commercial Courts Act it says 2016-12-31, the Act itself 31 Dec 2015.
+   */
+  numberYear?: number | null;
+  ministry?: string | null;
   /** Human page for the editor. */
   pageUrl: string;
 }
@@ -113,6 +119,10 @@ export function createIndiaCode(cfg: IndiaCodeConfig = {}): IndiaCode {
             title: actTitle,
             year: Number.isFinite(y) && y > 0 ? y : null,
             actNumber: first(md, 'dc.identifier.act_number'),
+            numberYear: /^\d{4}$/.test(first(md, 'dc.date.act_year') ?? '')
+              ? Number(first(md, 'dc.date.act_year'))
+              : null,
+            ministry: first(md, 'dc.identifier.ministry_name'),
             repealed: first(md, 'dc.identifier.repealed') === 'true',
             pageUrl: it.handle ? `${base}/handle/${it.handle}` : `${base}/items/${it.uuid}`,
           },

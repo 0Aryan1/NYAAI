@@ -245,6 +245,7 @@ See [BRD §12](specs/BRD.md). Copy items here as they become actionable.
 - [x] Go live (2026-12-02): https://nyaai.thejargonaut.in (custom domain since 2026-12-03; Pages address `nyaai-4t6.pages.dev`), server `54-253-190-55.sslip.io` (EC2 `t4g.small`, Sydney), Neon and Redis Cloud in Sydney, S3 `nyaai-pilot-files-iuwggy`; library copied (95 sources, 8,709 passages, 95 PDFs); sign-in checked for the editor, teacher and admin lists and an unlisted account refused
 - [x] Health check fix (2026-12-28): Docker checks `/api/v1/health/live` (no database), `deploy.sh` runs the full `/api/v1/health` once at the end, so Neon can sleep (it was paused when the free compute-hours ran out; see memory.md)
 - [ ] Resume the pilot: Neon upgraded or reset on 2027-01-01, then `deploy.sh` on the server; sign-in checked
+- [ ] Find why `gaps.test.ts` failed once in seven full test runs (2026-12-29; not reproduced)
 - [ ] After resuming: run `pnpm library:copy` again, so the pilot receives the official copies it never got (see memory.md, 2026-12-29)
 - [ ] Uptime alert on `https://<API_HOST>/api/v1/health/live` (a free monitor, email on failure)
 - [x] After go-live: `PROXY_SECRET` replaced (2026-12-02; Pages and Caddy); Redis Cloud's allow list and TLS need a paid plan, accepted for the pilot
@@ -260,13 +261,13 @@ Agreed order. After every step the updated plan is shown to the owner.
 - [x] 4. Stage 0: design one standard format (`docs/library-format.md`, 2026-12-29); two open questions for the owner at its end
 - [x] 5. Stage 1: build the format and move today's sources onto it (2026-12-29: migrations 0024–0025, triggers fill the new fields for every existing writer, Zod `details` schemas in `packages/shared`, `library:copy` carries copies, identifiers and links; 13 new tests)
 - [x] 6. Duplicate check across all sources (2026-12-29: migration 0026 `duplicate_pairs`; six signals; runs after every load and as `pnpm library duplicates`; the editor's answer is kept; 2 real duplicates found locally; 12 new tests)
-- [ ] 7. Citations and identifiers in one standard form (`source_identifiers`, `work_key`, `unit_key`)
+- [x] 7. Citations and identifiers in one standard form (2026-12-29: `parseCitations`, `assignIdentifiers` on every load and `pnpm library identifiers [--acts]`; Act numbers from India Code; 91 of 95 works and 7,675 units addressed; an eSCR metadata error found and corrected from the PDF; 12 new tests)
 - [ ] 8. Source credit and licence on every document
 - [ ] 9. Trust rules per kind of source (`authority`; claim types `history` and `opinion`; C6/C7), before any aid or paper reaches teachers
 - [ ] 10. Batch AI for library jobs (Claude and Voyage)
 - [ ] 11. Better labelling; relabel the 1,332 "not sure" paragraphs (needs credits, step 1)
 - [ ] 12. Status, retry, cost and quality tracking for every load (`ingest_runs`)
-- [ ] 13. Stage 2: the eSCR adapter
+- [ ] 13. Stage 2: the eSCR adapter (read the citation from the PDF's first page and send a disagreement with the metadata to the editor: the metadata gave 2024 INSC 4354 for 2024 INSC 435)
 - [ ] 14. Load one recent year of eSCR (~500 judgments) (needs credits)
 - [ ] 15. Measure cost, time, size and label quality; report in a table
 - [ ] 16. (Owner) Decide whether to go ahead
@@ -275,5 +276,5 @@ Agreed order. After every step the updated plan is shown to the owner.
 - [ ] 19. Citation map (which case cites which, and how), expert-confirmed
 - [ ] 20. Subject completeness screen
 - [ ] 21. Full eSCR load (~35,000) and a bigger database (budget)
-- [ ] 22. Stage 4: copy a chosen slice to Neon; pilot site back online (Neon resumed)
+- [ ] 22. Stage 4: copy a chosen slice to Neon; pilot site back online (Neon resumed); then `pnpm library identifiers --acts` against the pilot, since `library:copy` does not update rows it already has
 - [ ] 23. Stage 5: rebuild the research engine on the new library

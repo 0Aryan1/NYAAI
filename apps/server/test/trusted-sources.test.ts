@@ -51,6 +51,9 @@ describe('India Code client', () => {
         title: 'The Sale of Goods Act, 1930',
         year: 1930,
         actNumber: '3',
+        // The year of the number is India Code's filing year (a made-up 1931 here), kept apart from the title's.
+        numberYear: 1931,
+        ministry: null,
         repealed: false,
         pageUrl: 'https://indiacode.gov.in/handle/123456789/496436',
       },

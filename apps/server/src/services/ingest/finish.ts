@@ -9,6 +9,8 @@
  *   children, so the parent is not embedded (it is still what the writer receives, LLD §7.5).
  * - Gate (LLD §6.6): required labels; official origin → live (plus a "sample this source" item for the library
  *   editor); Indian Kanoon → provisional ("not yet reviewed"); a chunk missing required labels → needs_review.
+ * - Identifiers (library step 7): citations, links and Act numbers in one standard form; the work's and units'
+ *   addresses (`identifiers.ts`).
  * - Duplicates (library step 6): the source is checked against the whole library; a possible second copy is put to
  *   the editor (`duplicates.ts`).
  */
@@ -23,6 +25,7 @@ import { toVector } from '../voyage/index.ts';
 import { skipOptionalStep } from '../../jobs/deadline.ts';
 import type { UsageSink } from '../usage/index.ts';
 import { checkDuplicates } from './duplicates.ts';
+import { assignIdentifiers } from './identifiers.ts';
 
 const OFFICIAL = new Set(['india_code', 'egazette', 'court_site', 'admin']);
 const LABEL_BATCH_CHARS = 24_000;
@@ -173,6 +176,13 @@ export async function finishSource(sourceId: string, deps: FinishDeps): Promise<
         where not exists (select 1 from review_queue where ref_id = $2 and kind = $1 and state in ('open', 'in_progress'))`,
       [it.kind, sourceId, it.priority],
     );
+  }
+  // Its identifiers in one standard form, its address and its units' addresses (step 7); then the duplicate check,
+  // which compares identifiers.
+  try {
+    await assignIdentifiers(library, sourceId);
+  } catch (err) {
+    skipOptionalStep('Recording the identifiers', err);
   }
   // Is it a second copy of a work already held (the same file, paragraphs, citation, parties and date, or Act)? The
   // editor is asked; nothing is merged. A failure here does not undo the load: `pnpm library duplicates` sweeps again.

@@ -1,35 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { citationKeys, pickKeep, samePartiesSameDay } from './duplicates.ts';
-
-describe('law-report citations as comparable keys', () => {
-  it("reads Kanoon's packed forms and the reports' own spacing as the same keys", () => {
-    // The two Indian Kanoon pages of Sharad Birdhichand Sarda (1984) found in the library.
-    const a = citationKeys(
-      'AIR1984SC1622; (1984)86BOMLR536; 1984CRILJ1738; 1984(2)SCALE445; (1984)4SCC116; [1985]1SCR88',
-      {
-        supremeCourt: true,
-      },
-    );
-    const b = citationKeys('1984 AIR 1622; 1985 SCR (1) 88', { supremeCourt: true });
-    expect(a).toEqual(
-      expect.arrayContaining(['air/1984/sc/1622', 'scale/1984/2/445', 'scc/1984/4/116', 'scr/1985/1/88']),
-    );
-    expect(b).toEqual(['air/1984/sc/1622', 'scr/1985/1/88']);
-  });
-
-  it('reads S.C.R. with dots, (year) vol SCR, SCC and the neutral citation', () => {
-    expect(citationKeys('[1950] 1 S.C.R. 0088')).toEqual(['scr/1950/1/88']);
-    expect(citationKeys('(2019) 4 SCR 1')).toEqual(['scr/2019/4/1']);
-    expect(citationKeys('(2024) 10 SCC 1, 2024 INSC 735')).toEqual(['scc/2024/10/1', 'insc/2024/735']);
-    expect(citationKeys('AIR 1990 Bom 12')).toEqual(['air/1990/bom/12']);
-  });
-
-  it('does not guess: "1984 AIR 1622" is read only on a Supreme Court judgment; unknown reports are ignored', () => {
-    expect(citationKeys('1984 AIR 1622')).toEqual([]);
-    expect(citationKeys('(1984) 86 BOMLR 536; 1984 CRILJ 1738')).toEqual([]);
-    expect(citationKeys(null)).toEqual([]);
-  });
-});
+import { pickKeep, samePartiesSameDay } from './duplicates.ts';
 
 describe('judgments with the same parties on the same day', () => {
   const sc = 'supreme_court';

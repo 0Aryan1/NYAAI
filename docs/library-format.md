@@ -268,3 +268,12 @@ paragraphs (half of the shorter work, word for word), a shared citation or ident
 day, the same Act and year, and the same title and date. A pair is never merged: the live, official or older copy is
 kept, and the other gets `maybe_same_as` for the editor. `duplicate_pairs` records each pair, what found it and the
 editor's answer. It runs after every load and as `pnpm library duplicates`.
+
+## As built (step 7)
+
+`parseCitations` (`packages/legal`) reads INSC, SCR, SCC, AIR, SCALE and JT however they are printed; other series
+stay as printed. `assignIdentifiers` records a work's identifiers and sets its address and its units' addresses once;
+code never changes them afterwards. A Supreme Court judgment is addressed by its neutral citation, else SCR, SCC or
+AIR. An Act is addressed by the year of its number and the number (`in/act/2016-4` for the Commercial Courts Act,
+2015). Repeated paragraph numbers get `~2`, `~3`. High Court judgments wait for a CNR. The eSCR metadata can be wrong,
+so the adapter checks it against the PDF.

@@ -29,6 +29,11 @@
  *   pnpm library link-cases --file <pack.json> [--dry]
  *                                             link each leading case to its topics (from the pack's note on it:
  *                                             sections and topic names; or the topics the pack names); unconfirmed
+ *   pnpm library identifiers [--source <uuid>] [--acts] [--dry]
+ *                                             citations, links and Act numbers in one standard form, and the
+ *                                             addresses of works and units (new loads get them on finishing);
+ *                                             --acts first asks India Code for the numbers of Acts loaded without
+ *                                             them; --dry rolls everything back
  *   pnpm library duplicates [--source <uuid>] [--dry]
  *                                             the duplicate check over the whole library (or one source): the same
  *                                             file, paragraphs, citation, parties and date, or Act; each possible
@@ -76,9 +81,11 @@ import { pdfIsScanned, pdfLines } from '../src/services/ingest/extract.ts';
 import { loadJudgmentPdf, type JudgmentPdfResult } from '../src/services/ingest/judgment-pdf.ts';
 import { finishSource, relabelSource } from '../src/services/ingest/finish.ts';
 import { heldJudgments, ingestKanoonJudgment, kanoonUrl } from '../src/services/ingest/kanoon.ts';
-import { loadIndiaCodeAct } from '../src/services/ingest/india-code.ts';
+import { actDetails, loadIndiaCodeAct } from '../src/services/ingest/india-code.ts';
 import { ingestSource } from '../src/services/ingest/source.ts';
 import { findDuplicates, recordDuplicates } from '../src/services/ingest/duplicates.ts';
+import { assignIdentifiers } from '../src/services/ingest/identifiers.ts';
+import type { IndiaCodeAct } from '../src/services/india-code/index.ts';
 import { createGapLookup, searchWithLookup, type TenantRunner } from '../src/services/lookup/index.ts';
 
 const [command, ...rest] = process.argv.slice(2);
@@ -95,6 +102,7 @@ const { values } = parseArgs({
     file: { type: 'string' },
     only: { type: 'string' },
     dry: { type: 'boolean' },
+    acts: { type: 'boolean' },
   },
 });
 
@@ -556,6 +564,66 @@ try {
     console.log(
       `${keys.length} Kanoon file(s) no source uses; ${values.dry ? 'dry run, nothing written' : `${linked} link(s) kept as copies`}.`,
     );
+  } else if (command === 'identifiers') {
+    // Library step 7: identifiers, work and unit addresses for what is already held (new loads get them in
+    // finishSource). --acts first asks India Code for the number of each Act loaded without it, matching the Act by
+    // the exact file it was loaded from (names only leave the app). --dry runs it all and rolls back.
+    const c = await library.connect();
+    try {
+      await c.query('begin');
+      if (values.acts) {
+        const indiaCode = indiaCodeFrom(config);
+        const acts = (
+          await c.query<{ id: string; act_name: string; url: string; details: Record<string, unknown> }>(
+            `select id, act_name, url, details from sources
+              where type = 'act' and origin = 'india_code' and status <> 'retired' and act_name is not null
+                and url like 'https://indiacode.gov.in/%' and details->>'actNo' is null
+                and ($1::uuid is null or id = $1::uuid)`,
+            [values.source?.[0] ?? null],
+          )
+        ).rows;
+        for (const a of acts) {
+          let match: IndiaCodeAct | null = null;
+          for (const cand of await indiaCode.findCentralActs(a.act_name))
+            if ((await indiaCode.englishPdf(cand.itemId)) === a.url) {
+              match = cand;
+              break;
+            }
+          const d = match ? actDetails(match) : null;
+          console.log(
+            `  ${a.act_name}: ${d?.actNo ? `Act No. ${d.actNo} of ${d.actYear}` : 'no India Code entry has this exact file; left without a number'}`,
+          );
+          if (d?.actNo)
+            await c.query('update sources set details = details || $2::jsonb where id = $1', [a.id, JSON.stringify(d)]);
+        }
+      }
+      const ids = (
+        await c.query<{ id: string; title: string }>(
+          `select id, title from sources where visibility = 'shared' and status not in ('retired', 'processing')
+             and ($1::uuid is null or id = $1::uuid) order by type, title`,
+          [values.source?.[0] ?? null],
+        )
+      ).rows;
+      let keyed = 0,
+        units = 0,
+        identifiers = 0;
+      for (const s of ids) {
+        const r = await assignIdentifiers(c, s.id);
+        identifiers += r.identifiers;
+        units += r.unitKeys;
+        if (r.workKey) keyed++;
+        else console.log(`  no address: ${s.title}${r.keyHeldBy ? ` (its address is held by ${r.keyHeldBy})` : ''}`);
+      }
+      console.log(
+        `${ids.length} source(s): ${keyed} with an address, ${identifiers} identifier(s), ${units} unit address(es) set${values.dry ? '; dry run, rolled back' : ''}.`,
+      );
+      await c.query(values.dry ? 'rollback' : 'commit');
+    } catch (err) {
+      await c.query('rollback');
+      throw err;
+    } finally {
+      c.release();
+    }
   } else if (command === 'duplicates') {
     // Library step 6 (0026): every pair of works the library may hold twice, by file, paragraphs, citation, parties
     // and date, or Act. Each open pair is put to the editor (review screen); nothing is merged. --dry lists only.
@@ -736,7 +804,7 @@ try {
     }
   } else {
     console.error(
-      'Usage: pnpm library finish (--all | --source <id>) | relabel (--all | --source <id>) | kanoon --tid <n> | gaps [--state …] | lookup (--question "…" [--as <email>] | --gap <id>) | pack --file <pack.json> [--only acts|cases] [--dry] | official [--source <id>] [--dry] | duplicates [--source <id>] [--dry]',
+      'Usage: pnpm library finish (--all | --source <id>) | relabel (--all | --source <id>) | kanoon --tid <n> | gaps [--state …] | lookup (--question "…" [--as <email>] | --gap <id>) | pack --file <pack.json> [--only acts|cases] [--dry] | official [--source <id>] [--dry] | identifiers [--source <id>] [--acts] [--dry] | duplicates [--source <id>] [--dry]',
     );
     process.exitCode = 1;
   }

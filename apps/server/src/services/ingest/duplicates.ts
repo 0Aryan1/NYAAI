@@ -5,7 +5,7 @@
  * "is this the same case?" question on the review screen. Nothing is merged or removed here: the editor decides, and a
  * pair she has called "different" is never asked again.
  */
-import { citationKeys, pickKeep, samePartiesSameDay, type DuplicateSignal, type WorkForKeep } from '@nyaai/legal';
+import { parseCitations, pickKeep, samePartiesSameDay, type DuplicateSignal, type WorkForKeep } from '@nyaai/legal';
 import type pg from 'pg';
 
 type Db = pg.Pool | pg.PoolClient;
@@ -106,7 +106,9 @@ export async function findDuplicates(db: Db, opts: { sourceId?: string } = {}): 
   ).rows;
   const byKey = new Map<string, string[]>();
   for (const j of judgments)
-    for (const k of citationKeys(j.cites, { supremeCourt: j.court_level === 'supreme_court' }))
+    for (const k of parseCitations(j.cites, { supremeCourt: j.court_level === 'supreme_court' }).map(
+      (i) => `${i.scheme}:${i.normalized}`,
+    ))
       byKey.set(k, [...(byKey.get(k) ?? []), j.id]);
   for (const ids of byKey.values())
     for (let i = 0; i < ids.length; i++)
