@@ -284,3 +284,10 @@ Terms live in one table, `library_terms`, with one row per origin or mirror. Wor
 credit and scope from it by trigger, the mirror's row before the origin's. A change to a row reaches every work from
 that place, except a work with its own `permission_ref`. Teachers see the credit and a "permission pending" label;
 `blocked` works never reach search. Downloaded decks end with a visible Sources and credits slide.
+
+## As built (step 9, migration 0029)
+
+C6 reads `authority`. Reports and debates support only `history` lines and quotations, and papers only `opinion`
+lines. Each must name its body or author, as must a High Court, tribunal or foreign judgment, or guidance. A source
+that may only be quoted supports only `quote` lines. The writer sees a "USE:" note on each such source. Debates, reports
+and papers may now be loaded (step 18).

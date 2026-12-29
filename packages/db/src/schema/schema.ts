@@ -359,7 +359,7 @@ export const citations = pgTable("citations", {
 		}).onDelete("cascade"),
 	pgPolicy("own_rows", { as: "permissive", for: "all", to: ["nyaai_app", "nyaai_worker"], using: sql`((college_id = app_college()) AND (owner_id = app_user()))`, withCheck: sql`((college_id = app_college()) AND (owner_id = app_user()))`  }),
 	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"] }),
-	check("citations_claim_type_check", sql`claim_type = ANY (ARRAY['rule'::text, 'holding'::text, 'date'::text, 'punishment'::text, 'time_limit'::text, 'mapping'::text, 'quote'::text, 'fact'::text, 'example'::text, 'news_report'::text])`),
+	check("citations_claim_type_check", sql`claim_type = ANY (ARRAY['rule'::text, 'holding'::text, 'date'::text, 'punishment'::text, 'time_limit'::text, 'mapping'::text, 'quote'::text, 'fact'::text, 'example'::text, 'news_report'::text, 'history'::text, 'opinion'::text])`),
 ]);
 
 export const legalConcepts = pgTable("legal_concepts", {

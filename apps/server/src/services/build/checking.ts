@@ -41,8 +41,41 @@ export interface CheckDeps {
 const C9_BATCH = 10;
 
 /** Fenced source blocks, shared by the writer, the repair call and the second check (cacheable, LLD §17.1). */
+/** What the writer must know about a source that is not law or a Supreme Court judgment (C6, library step 9). */
+export function useNote(s: Pick<CheckSource, 'authority' | 'mayAdapt' | 'attribution'>): string | null {
+  const who = s.attribution?.[0];
+  const notes: string[] = [];
+  switch (s.authority) {
+    case 'precedent':
+      notes.push(`name the court${who ? ` (${who})` : ''}`);
+      break;
+    case 'foreign_precedent':
+      notes.push(`foreign: name the court${who ? ` (${who})` : ''} and say it is persuasive in India`);
+      break;
+    case 'guidance':
+      notes.push(`guidance: name the issuer${who ? ` (${who})` : ''}; never a holding`);
+      break;
+    case 'interpretive_aid':
+      notes.push(`history only: claims of type history or quote that name ${who ?? 'the body'}; never what the law is`);
+      break;
+    case 'opinion':
+      notes.push(
+        `opinion only: claims of type opinion that name the author${who ? ` (${who})` : ''}; never what the law is`,
+      );
+      break;
+  }
+  if (s.mayAdapt === false) notes.push('quote only: claims of type quote, words exactly as printed');
+  return notes.length ? `USE: ${notes.join('; ')}` : null;
+}
+
 export function sourcesBlock(sources: ReadonlyMap<string, CheckSource>, boundary: string): string {
-  return ['SOURCES', ...[...sources.values()].map((s) => fence(`${s.tag} · ${s.header}`, s.text, boundary))].join('\n');
+  return [
+    'SOURCES',
+    ...[...sources.values()].map((s) => {
+      const note = useNote(s);
+      return fence(`${s.tag} · ${s.header}${note ? ` · ${note}` : ''}`, s.text, boundary);
+    }),
+  ].join('\n');
 }
 
 export async function checkClaims(

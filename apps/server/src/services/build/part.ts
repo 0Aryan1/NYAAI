@@ -142,6 +142,9 @@ export async function checkSourcesFor(
       caseStatus: s.status.case ?? null,
       rolesSampled: s.meta.rolesSampled,
       holdingNote: d?.holdingNote ?? null,
+      authority: d?.authority ?? null,
+      mayAdapt: d?.mayAdapt ?? true,
+      attribution: d?.attribution ?? [],
     });
     labels.set(s.tag, sourceLabel(s, d?.title ?? null));
     relevance.set(s.tag, s.standing?.relevance ?? s.rerankScore);

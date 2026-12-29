@@ -13,6 +13,7 @@
 import type pg from 'pg';
 import { z } from 'zod';
 import { PROMPTS } from '@nyaai/prompts';
+import { attributionFor } from '@nyaai/checker-rules';
 import { reciprocalRankFusion, standing, understandQuery, type Standing } from '@nyaai/legal';
 import type { Gateway } from '../llm-gateway/index.ts';
 import type { UsageSink } from '../usage/index.ts';
@@ -464,6 +465,10 @@ export interface SourceDetail {
   holdingNote: string | null;
   rolesSampled: boolean;
   status: string;
+  /** What it may prove, whether its licence allows rewording, and who a line resting on it must name (C6). */
+  authority: string | null;
+  mayAdapt: boolean;
+  attribution: string[];
 }
 
 export async function sourceDetails(db: pg.PoolClient, sourceIds: string[]): Promise<Map<string, SourceDetail>> {
@@ -476,7 +481,16 @@ export async function sourceDetails(db: pg.PoolClient, sourceIds: string[]): Pro
     holding_note: string | null;
     roles_sampled: boolean;
     status: string;
-  }>('select id, type, title, url, holding_note, roles_sampled, status from sources where id = any($1)', [sourceIds]);
+    authority: string | null;
+    court: string | null;
+    details: Record<string, unknown> | null;
+    may_adapt: boolean | null;
+  }>(
+    `select s.id, s.type, s.title, s.url, s.holding_note, s.roles_sampled, s.status, s.authority::text as authority,
+            s.court, s.details, (select t.may_adapt from library_fill_terms(s.origin, s.via) t) as may_adapt
+       from sources s where s.id = any($1)`,
+    [sourceIds],
+  );
   return new Map(
     r.rows.map((x) => [
       x.id,
@@ -488,6 +502,9 @@ export async function sourceDetails(db: pg.PoolClient, sourceIds: string[]): Pro
         holdingNote: x.holding_note,
         rolesSampled: x.roles_sampled,
         status: x.status,
+        authority: x.authority,
+        mayAdapt: x.may_adapt !== false,
+        attribution: attributionFor({ authority: x.authority, type: x.type, court: x.court, details: x.details }),
       },
     ]),
   );

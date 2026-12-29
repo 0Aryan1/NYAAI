@@ -35,7 +35,7 @@ export const sameAct = (a: string, b: string) => actKey(a) === actKey(b);
 // A capitalised name ending in "Act", "Code" or "Sanhita", optionally followed by its year:
 // "Transfer of Property Act, 1882", "the Limitation Act 1963", "Code of Civil Procedure, 1908".
 const ACT_NAME =
-  /\b((?:[A-Z][A-Za-z]+)(?:\s+(?:[A-Z][A-Za-z]+|of|and|for|on|in|the|\([A-Z][A-Za-z]+\)))*?\s+(?:Act|Code|Sanhita|Adhiniyam))\b(?:,?\s+((?:1[6-9]|20)\d{2}))?/g;
+  /\b((?:[A-Z][A-Za-z]+)(?:\s+(?:[A-Z][A-Za-z]+|of|and|for|on|in|the|\([A-Z][A-Za-z]+\)))*?\s+(?:Act|Code|Sanhita|Adhiniyam))\b(?:,?\s+((?:1[6-9]|20)\d{2})(?![A-Za-z0-9]))?/g;
 /** Words that start a sentence or a phrase, never an Act's name. */
 const LEAD_WORDS = new Set([
   'the',

@@ -85,7 +85,8 @@ describe.skipIf(!dbReady)('source credit and licence', () => {
       credit: 'Supreme Court of India',
     });
     expect(await source(library, 'law_commission', { type: 'law_commission_report' })).toMatchObject({
-      licence: 'permission-needed',
+      // Granted to CNLU (0028), but shown as "permission pending" until its exact credit wording is recorded.
+      licence: 'permission-granted-credit-pending',
       credit: 'Law Commission of India',
       use_scope: 'testing_only',
     });

@@ -16,6 +16,10 @@ export const ClaimType = z.enum([
   'fact',
   'example',
   'news_report',
+  /** What a body recommended or said: a Law Commission report, an Assembly debate (library step 9). */
+  'history',
+  /** What a writer argues: a scholarly paper, naming the author (library step 9). */
+  'opinion',
 ]);
 export type ClaimType = z.infer<typeof ClaimType>;
 

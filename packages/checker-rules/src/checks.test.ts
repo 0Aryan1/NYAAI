@@ -4,6 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
+  attributionFor,
   codeChecks,
   decide,
   looksLegal,
@@ -248,6 +249,145 @@ describe('planted errors are flagged by code', () => {
         detail: 'Your notes cannot support a statement of law; cite the Act or a judgment',
       });
     }
+  });
+  it('C6: a Law Commission report or a debate supports only history lines naming the body, and quotations', () => {
+    const lci = new Map([
+      [
+        'S1',
+        {
+          ...s56,
+          sourceType: 'law_commission_report',
+          authority: 'interpretive_aid',
+          attribution: attributionFor({ authority: 'interpretive_aid', type: 'law_commission_report', court: null }),
+        },
+      ],
+    ]);
+    const c6 = (c: Partial<ClaimInput>) => codeChecks(claim(c), lci).results.find((r) => r.name === 'C6');
+    expect(c6({ type: 'history', text: 'The Law Commission recommended that such agreements be void.' })).toMatchObject(
+      {
+        result: 'pass',
+      },
+    );
+    expect(c6({ type: 'rule', text: 'An agreement to do an impossible act is void.' })).toMatchObject({
+      result: 'fail',
+      detail: 'A report or debate shows what was recommended or said, not what the law is',
+    });
+    expect(c6({ type: 'history', text: 'It was recommended that such agreements be void.' })).toMatchObject({
+      result: 'fail',
+      detail: 'Name the body that said it: Law Commission or Commission',
+    });
+    // A quotation names the body too, or it would read as a statement of law.
+    expect(
+      c6({
+        type: 'quote',
+        text: 'The Law Commission wrote: "An agreement to do an act impossible in itself is void."',
+      }),
+    ).toMatchObject({ result: 'pass' });
+    expect(c6({ type: 'quote', text: '"An agreement to do an act impossible in itself is void."' })).toMatchObject({
+      result: 'fail',
+    });
+  });
+  it('C6: a paper supports only opinion lines naming its author; opinion needs a paper', () => {
+    const paper = new Map([
+      [
+        'S1',
+        {
+          ...s56,
+          sourceType: 'paper',
+          authority: 'opinion',
+          attribution: attributionFor({
+            authority: 'opinion',
+            type: 'paper',
+            court: null,
+            details: { authors: ['Upendra Baxi'] },
+          }),
+        },
+      ],
+    ]);
+    const c6 = (c: Partial<ClaimInput>, m: ReadonlyMap<string, CheckSource> = paper) =>
+      codeChecks(claim(c), m).results.find((r) => r.name === 'C6');
+    expect(c6({ type: 'opinion', text: 'Baxi argues that such agreements are void.' })).toMatchObject({
+      result: 'pass',
+    });
+    expect(c6({ type: 'rule', text: 'Such agreements are void.' })).toMatchObject({
+      result: 'fail',
+      detail: "A paper is the author's opinion, not the law: say who argues it",
+    });
+    expect(c6({ type: 'opinion', text: 'Scholars argue that such agreements are void.' })).toMatchObject({
+      result: 'fail',
+      detail: 'Name the author: Baxi',
+    });
+    expect(c6({ type: 'opinion', text: 'Baxi argues…' }, sources)).toMatchObject({
+      result: 'fail',
+      detail: 'Only a paper can support an opinion line',
+    });
+  });
+  it('C6: a High Court judgment must be named; guidance is never a holding; quote-only licences allow only quotes', () => {
+    const hc = {
+      ...ghose,
+      court: 'Bombay High Court',
+      authority: 'precedent',
+      attribution: attributionFor({ authority: 'precedent', type: 'judgment', court: 'Bombay High Court' }),
+    };
+    const c6 = (c: Partial<ClaimInput>, src: CheckSource) =>
+      codeChecks(claim({ tag: 'S1', ...c }), new Map([['S1', src]])).results.find((r) => r.name === 'C6');
+    const span = 'We hold that the contract was not frustrated by the requisition of the land.';
+    expect(
+      c6({ type: 'holding', span, text: 'The Bombay High Court held the contract was not frustrated.' }, hc),
+    ).toMatchObject({
+      result: 'pass',
+    });
+    expect(
+      c6({ type: 'holding', span, text: 'The High Court held the contract was not frustrated.' }, hc),
+    ).toMatchObject({
+      result: 'pass',
+    });
+    expect(c6({ type: 'holding', span, text: 'The contract was not frustrated.' }, hc)).toMatchObject({
+      result: 'fail',
+      detail: 'Name the court: Bombay High Court or High Court',
+    });
+    const circular = {
+      ...s56,
+      authority: 'guidance',
+      attribution: attributionFor({
+        authority: 'guidance',
+        type: 'circular',
+        court: null,
+        details: { issuedBy: 'Ministry of Corporate Affairs' },
+      }),
+    };
+    expect(
+      attributionFor({
+        authority: 'guidance',
+        type: 'circular',
+        court: null,
+        details: { issuedBy: 'Ministry of Corporate Affairs' },
+      }),
+    ).toEqual(['Ministry of Corporate Affairs', 'MCA']);
+    expect(c6({ type: 'holding', text: 'The MCA held such agreements void.' }, circular)).toMatchObject({
+      result: 'fail',
+      detail: 'Guidance is not what a court held',
+    });
+    expect(c6({ type: 'rule', text: 'The MCA says such agreements are void.' }, circular)).toMatchObject({
+      result: 'pass',
+    });
+    const quoteOnly = { ...s56, authority: 'law', mayAdapt: false };
+    expect(c6({ type: 'rule', text: 'Such agreements are void.' }, quoteOnly)).toMatchObject({
+      result: 'fail',
+      detail: 'This source may be quoted only, not reworded: quote its words exactly',
+    });
+    expect(
+      c6({ type: 'quote', text: '"An agreement to do an act impossible in itself is void."' }, quoteOnly),
+    ).toMatchObject({
+      result: 'pass',
+    });
+    // Law and the Supreme Court support every claim type, as before.
+    expect(c6({ type: 'rule', text: 'Such agreements are void.' }, { ...s56, authority: 'law' })).toMatchObject({
+      result: 'pass',
+    });
+    expect(
+      c6({ type: 'history', text: 'Section 56 was enacted in 1872.' }, { ...s56, authority: 'law' }),
+    ).toMatchObject({ result: 'pass' });
   });
   it("C7: 'held' resting on counsel's argument, a statute, a dissent, or unsampled labels", () => {
     const argued = claim({

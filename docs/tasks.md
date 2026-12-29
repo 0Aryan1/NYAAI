@@ -245,8 +245,9 @@ See [BRD §12](specs/BRD.md). Copy items here as they become actionable.
 - [x] Go live (2026-12-02): https://nyaai.thejargonaut.in (custom domain since 2026-12-03; Pages address `nyaai-4t6.pages.dev`), server `54-253-190-55.sslip.io` (EC2 `t4g.small`, Sydney), Neon and Redis Cloud in Sydney, S3 `nyaai-pilot-files-iuwggy`; library copied (95 sources, 8,709 passages, 95 PDFs); sign-in checked for the editor, teacher and admin lists and an unlisted account refused
 - [x] Health check fix (2026-12-28): Docker checks `/api/v1/health/live` (no database), `deploy.sh` runs the full `/api/v1/health` once at the end, so Neon can sleep (it was paused when the free compute-hours ran out; see memory.md)
 - [ ] Resume the pilot: Neon upgraded or reset on 2027-01-01, then `deploy.sh` on the server; sign-in checked
+- [ ] (Owner) Send each permission's exact credit wording and the letter's date: Law Commission, CLPR (Debates), IBBI, and each journal by name (permission granted to CNLU, recorded 2026-12-29; then `pnpm library terms --grant <key> --credit "…" --ref "…"`)
 - [ ] (Owner) Read the terms of India Code, the Legislative Department and Indian Kanoon's API, and record them (`pnpm library terms`)
-- [ ] Find why `gaps.test.ts` failed once in seven full test runs (2026-12-29; not reproduced)
+- [x] Find why `gaps.test.ts` failed once in seven full test runs (2026-12-29: a random tag read as the Act's year; fixed in step 9)
 - [ ] After resuming: run `pnpm library:copy` again, so the pilot receives the official copies it never got (see memory.md, 2026-12-29)
 - [ ] Uptime alert on `https://<API_HOST>/api/v1/health/live` (a free monitor, email on failure)
 - [x] After go-live: `PROXY_SECRET` replaced (2026-12-02; Pages and Caddy); Redis Cloud's allow list and TLS need a paid plan, accepted for the pilot
@@ -264,7 +265,7 @@ Agreed order. After every step the updated plan is shown to the owner.
 - [x] 6. Duplicate check across all sources (2026-12-29: migration 0026 `duplicate_pairs`; six signals; runs after every load and as `pnpm library duplicates`; the editor's answer is kept; 2 real duplicates found locally; 12 new tests)
 - [x] 7. Citations and identifiers in one standard form (2026-12-29: `parseCitations`, `assignIdentifiers` on every load and `pnpm library identifiers [--acts]`; Act numbers from India Code; 91 of 95 works and 7,675 units addressed; an eSCR metadata error found and corrected from the PDF; 12 new tests)
 - [x] 8. Source credit and licence on every document (2026-12-29: migration 0027 `library_terms`; terms on every work and copy by trigger; credit and "permission pending" on screen and in downloads, a closing Sources and credits slide; blocked never searched; `pnpm library terms [--grant]`; 8 new tests)
-- [ ] 9. Trust rules per kind of source (`authority`; claim types `history` and `opinion`; C6/C7), before any aid or paper reaches teachers
+- [x] 9. Trust rules per kind of source (2026-12-29: C6 by `authority`; claim types `history` and `opinion` (migration 0029); named courts, issuers, bodies and authors; quote-only licences; C7 refuses record units; writer v8 with USE notes; 5 new tests)
 - [ ] 10. Batch AI for library jobs (Claude and Voyage)
 - [ ] 11. Better labelling; relabel the 1,332 "not sure" paragraphs (needs credits, step 1)
 - [ ] 12. Status, retry, cost and quality tracking for every load (`ingest_runs`)

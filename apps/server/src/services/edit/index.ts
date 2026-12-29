@@ -155,6 +155,9 @@ export async function sourcesFor(
       caseStatus: r.case_status,
       rolesSampled: d?.rolesSampled ?? false,
       holdingNote: d?.holdingNote ?? null,
+      authority: d?.authority ?? null,
+      mayAdapt: d?.mayAdapt ?? true,
+      attribution: d?.attribution ?? [],
     });
   });
   return out;

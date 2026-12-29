@@ -40,7 +40,8 @@ const up = await stackUp();
 describe.skipIf(!up)('library editor: law texts (integration)', () => {
   let owner: pg.Pool, app: pg.Pool, redis: Redis;
   const college = randomUUID();
-  const tag = college.slice(0, 8);
+  // Starts with a letter: it follows an Act's name, and "Act 1705ab3c" would read as a year (see gaps.test.ts).
+  const tag = college.slice(0, 8).replace(/^\d/, (d) => 'ghijklmnop'[Number(d)]!);
   const lookupAct = randomUUID(); // a gap lookup loaded it: provisional, sections 1, 2, 5 (3 and 4 missing)
   const officialAct = randomUUID(); // loaded from a pack: live, whole
   const gap = randomUUID();

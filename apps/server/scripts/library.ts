@@ -29,7 +29,7 @@
  *   pnpm library link-cases --file <pack.json> [--dry]
  *                                             link each leading case to its topics (from the pack's note on it:
  *                                             sections and topic names; or the topics the pack names); unconfirmed
- *   pnpm library terms [--grant <key> --ref "<email or letter, date>"]
+ *   pnpm library terms [--grant <key> --credit "<exact words>" --ref "<email or letter, date>"]
  *                                             the licence, credit and scope of each place documents come from,
  *                                             how many works use them and which terms are still to read; --grant
  *                                             records a permission (e.g. law_commission) and its works follow
@@ -109,6 +109,7 @@ const { values } = parseArgs({
     acts: { type: 'boolean' },
     grant: { type: 'string' },
     ref: { type: 'string' },
+    credit: { type: 'string' },
   },
 });
 
@@ -575,15 +576,21 @@ try {
     // have to be read. --grant <key> --ref "<email or letter, date>" records a permission: the place's material is
     // shown to teachers without the "permission pending" label, and its works and copies follow at once.
     if (values.grant) {
-      if (!values.ref) throw new Error('--grant needs --ref "<the email or letter granting permission, and its date>"');
+      // The permissions granted to CNLU (0028) carry one condition: the publisher's exact credit wording. A grant is
+      // recorded only with those words, so a source is never shown without the credit it was given on.
+      if (!values.ref || !values.credit)
+        throw new Error(
+          '--grant needs --credit "<the publisher\'s exact credit wording>" and --ref "<the letter or email, and its date>"',
+        );
       const r = await library.query(
-        `update library_terms set licence = 'permission-granted', use_scope = 'any', permission_ref = $2,
-                licence_evidence = $2, checked_on = current_date, updated_at = now()
+        `update library_terms set licence = 'permission-granted', use_scope = 'any', credit = $3,
+                permission_ref = 'Granted to CNLU: ' || $2, licence_evidence = $2, checked_on = current_date,
+                updated_at = now()
           where key = $1 returning key`,
-        [values.grant, values.ref],
+        [values.grant, values.ref, values.credit],
       );
       if (!r.rowCount) throw new Error(`No terms are kept for "${values.grant}"`);
-      console.log(`Permission recorded for ${values.grant}.`);
+      console.log(`Permission recorded for ${values.grant}, with the credit: ${values.credit}`);
     }
     const rows = (
       await library.query<{
@@ -597,7 +604,7 @@ try {
         `select t.key, t.licence, t.use_scope::text, to_char(t.checked_on, 'YYYY-MM-DD') as checked_on,
                 (select count(*)::int from sources s where coalesce(s.via, s.origin::text) = t.key and s.status <> 'retired') as works,
                 (select count(*)::int from source_copies c where coalesce(c.via, c.origin::text) = t.key) as copies
-           from library_terms t order by (t.licence = 'terms-not-verified') desc, works desc, t.key`,
+           from library_terms t order by (t.licence in ('terms-not-verified', 'permission-granted-credit-pending')) desc, works desc, t.key`,
       )
     ).rows;
     for (const r of rows)
@@ -606,6 +613,11 @@ try {
       );
     const open = rows.filter((r) => r.licence === 'terms-not-verified' && r.works + r.copies > 0);
     if (open.length) console.log(`Terms still to read for material held: ${open.map((r) => r.key).join(', ')}.`);
+    const wording = rows.filter((r) => r.licence === 'permission-granted-credit-pending');
+    if (wording.length)
+      console.log(
+        `Granted to CNLU, the exact credit wording still to record (shown as "permission pending" until then): ${wording.map((r) => r.key).join(', ')}.`,
+      );
   } else if (command === 'identifiers') {
     // Library step 7: identifiers, work and unit addresses for what is already held (new loads get them in
     // finishSource). --acts first asks India Code for the number of each Act loaded without it, matching the Act by
@@ -846,7 +858,7 @@ try {
     }
   } else {
     console.error(
-      'Usage: pnpm library finish (--all | --source <id>) | relabel (--all | --source <id>) | kanoon --tid <n> | gaps [--state …] | lookup (--question "…" [--as <email>] | --gap <id>) | pack --file <pack.json> [--only acts|cases] [--dry] | official [--source <id>] [--dry] | terms [--grant <key> --ref "…"] | identifiers [--source <id>] [--acts] [--dry] | duplicates [--source <id>] [--dry]',
+      'Usage: pnpm library finish (--all | --source <id>) | relabel (--all | --source <id>) | kanoon --tid <n> | gaps [--state …] | lookup (--question "…" [--as <email>] | --gap <id>) | pack --file <pack.json> [--only acts|cases] [--dry] | official [--source <id>] [--dry] | terms [--grant <key> --credit "…" --ref "…"] | identifiers [--source <id>] [--acts] [--dry] | duplicates [--source <id>] [--dry]',
     );
     process.exitCode = 1;
   }

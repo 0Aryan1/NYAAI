@@ -48,7 +48,8 @@ describe.skipIf(!up)('search service (integration)', () => {
   const teacher = randomUUID();
   const sourceAct = randomUUID();
   const sourceCase = randomUUID();
-  const tag = college.slice(0, 8);
+  // Starts with a letter: it follows an Act's name, and "Act 1705ab3c" would read as a year (see gaps.test.ts).
+  const tag = college.slice(0, 8).replace(/^\d/, (d) => 'ghijklmnop'[Number(d)]!);
   const who = () => ({ userId: teacher, collegeId: college, role: 'teacher' as const });
   const ids: Record<string, string> = {};
 

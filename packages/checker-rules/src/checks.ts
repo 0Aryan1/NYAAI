@@ -7,7 +7,20 @@ import { casePartyWords } from '@nyaai/legal';
 import { normaliseForSpan } from './normalise.ts';
 
 export type ClaimType =
-  'rule' | 'holding' | 'date' | 'punishment' | 'time_limit' | 'mapping' | 'quote' | 'fact' | 'example' | 'news_report';
+  | 'rule'
+  | 'holding'
+  | 'date'
+  | 'punishment'
+  | 'time_limit'
+  | 'mapping'
+  | 'quote'
+  | 'fact'
+  | 'example'
+  | 'news_report'
+  /** What a body recommended or said: a Law Commission report, an Assembly debate (library step 9). */
+  | 'history'
+  /** What a writer argues: a scholarly paper, naming the author (library step 9). */
+  | 'opinion';
 
 export interface ClaimInput {
   text: string;
@@ -45,6 +58,18 @@ export interface CheckSource {
   rolesSampled: boolean;
   /** Editor's note of what the court held when there is no single majority. */
   holdingNote: string | null;
+  /**
+   * What the work may prove (sources.authority, library step 9): law, binding_precedent, precedent,
+   * foreign_precedent, guidance, interpretive_aid, opinion, own_material, not_evidence. Unknown (null): by type only.
+   */
+  authority?: string | null;
+  /** False when its licence allows quoting only (a "no derivatives" licence): then only exact quotations. */
+  mayAdapt?: boolean;
+  /**
+   * Words a line resting on it must name, any one of them: the court for a High Court or foreign judgment, the
+   * issuer for guidance, the body for a report or debate, the author's surname for a paper. Empty: not checked.
+   */
+  attribution?: string[];
 }
 
 export interface MappingRow {
@@ -225,6 +250,7 @@ function roleCheck(
   if (!piece) return result('C7', false, 'The words run across paragraphs; cite one paragraph');
   if (piece.kind === 'headnote' || piece.paraRole === 'headnote')
     return result('C7', false, 'A headnote is not what the court held');
+  if (piece.kind === 'record') return result('C7', false, 'The case record is not what the court held');
   if (piece.opinion === 'separate_no_majority') {
     return src.holdingNote ? result('C7', true, null) : result('C7', false, 'Separate opinions, no single majority');
   }
@@ -238,6 +264,75 @@ function roleCheck(
     return result('C7', false, "Not the court's majority reasoning");
   if (risk === 'high' && !src.rolesSampled) return result('C7', false, 'Labels not yet checked by an expert');
   return result('C7', true, null);
+}
+
+/* ---------------------------------------------------------------------------------------- C6: what it may prove */
+
+const ATTRIBUTED = new Set(['precedent', 'foreign_precedent', 'guidance', 'interpretive_aid', 'opinion']);
+
+/** The line names one of the words (whole words, any case): the court, issuer, body or author. */
+function names(text: string, words: string[]): boolean {
+  const t = text.toLowerCase();
+  return words.some((w) => {
+    const x = w.toLowerCase().trim();
+    return x.length > 1 && new RegExp(`(?:^|[^a-z])${x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:[^a-z]|$)`).test(t);
+  });
+}
+
+/**
+ * C6 (library step 9; docs/library-format.md, "Authority"): what a source may prove. News and web: only "It was
+ * reported…" lines. Her own notes: her examples and facts. Debates and Law Commission or committee reports: only
+ * history lines ("The Commission recommended…") and exact quotations. Papers: only opinion lines naming the author.
+ * Guidance: anything but what a court held. A High Court, tribunal or foreign judgment, guidance, a report or a paper:
+ * the line names the court, issuer, body or author. A source licensed for quoting only: exact quotations only.
+ * History needs a source that can speak to it; opinion needs a paper.
+ */
+function authorityCheck(claim: ClaimInput, src: CheckSource): CheckResult {
+  const fail = (detail: string) => result('C6', false, detail);
+  const authority =
+    src.authority ??
+    (src.sourceType === 'news' || src.sourceType === 'web'
+      ? 'not_evidence'
+      : src.sourceType === 'teacher_note' || src.sourceType === 'teacher_slides'
+        ? 'own_material'
+        : null);
+  if (src.mayAdapt === false && claim.type !== 'quote')
+    return fail('This source may be quoted only, not reworded: quote its words exactly');
+  switch (authority) {
+    case 'not_evidence':
+      return claim.type === 'news_report' && NEWS_WORDING.test(claim.text)
+        ? result('C6', true, null)
+        : fail('News cannot support a statement of law');
+    case 'own_material':
+      return claim.type === 'example' || claim.type === 'fact'
+        ? result('C6', true, null)
+        : fail('Your notes cannot support a statement of law; cite the Act or a judgment');
+    case 'interpretive_aid':
+      if (claim.type !== 'history' && claim.type !== 'quote')
+        return fail('A report or debate shows what was recommended or said, not what the law is');
+      break;
+    case 'opinion':
+      if (claim.type !== 'opinion') return fail("A paper is the author's opinion, not the law: say who argues it");
+      break;
+    case 'guidance':
+      if (claim.type === 'holding') return fail('Guidance is not what a court held');
+      break;
+  }
+  if (claim.type === 'news_report') return fail('Only news can be reported as news');
+  if (claim.type === 'opinion' && authority !== 'opinion') return fail('Only a paper can support an opinion line');
+  if (claim.type === 'history' && (authority === 'not_evidence' || authority === 'own_material'))
+    return fail('This source cannot show what was recommended or said');
+  if (authority && ATTRIBUTED.has(authority) && src.attribution?.length && !names(claim.text, src.attribution)) {
+    const who: Record<string, string> = {
+      precedent: 'the court',
+      foreign_precedent: 'the court (persuasive in India)',
+      guidance: 'who issued it',
+      interpretive_aid: 'the body that said it',
+      opinion: 'the author',
+    };
+    return fail(`Name ${who[authority]}: ${src.attribution.slice(0, 2).join(' or ')}`);
+  }
+  return result('C6', true, null);
 }
 
 /* ---------------------------------------------------------------------------------------------- C1–C8 */
@@ -288,28 +383,7 @@ export function codeChecks(
 
   results.push(mappingCheck(claim, mappings));
 
-  // C6: news and web support only "It was reported…" lines of type news_report. The teacher's own notes support her
-  // examples and facts only: a statement of law (a rule, holding, date, punishment, time limit, mapping or quotation)
-  // needs the Act or a judgment, so a slip in her notes never reaches the class unflagged.
-  if (src.sourceType === 'news' || src.sourceType === 'web') {
-    results.push(
-      result(
-        'C6',
-        claim.type === 'news_report' && NEWS_WORDING.test(claim.text),
-        'News cannot support a statement of law',
-      ),
-    );
-  } else if (src.sourceType === 'teacher_note') {
-    results.push(
-      result(
-        'C6',
-        claim.type === 'example' || claim.type === 'fact',
-        'Your notes cannot support a statement of law; cite the Act or a judgment',
-      ),
-    );
-  } else {
-    results.push(result('C6', claim.type !== 'news_report', 'Only news can be reported as news'));
-  }
+  results.push(authorityCheck(claim, src));
 
   results.push(roleCheck(claim, src, at.piece, risk));
 
@@ -393,4 +467,58 @@ export function spanContext(span: string, sourceText: string): { before: string;
   const before = sentences(head).slice(-2).join(' ').slice(-600);
   const after = sentences(tail).slice(0, 2).join(' ').slice(0, 600);
   return { before, after };
+}
+
+/* ------------------------------------------------------------------------------ C6: who a line must name */
+
+const SMALL = new Set(['of', 'the', 'and', 'for', 'in', 'at']);
+/** "National Company Law Tribunal" → "NCLT"; null when too short to be a name. */
+const acronym = (s: string) => {
+  const a = s
+    .split(/\s+/)
+    .filter((w) => w && !SMALL.has(w.toLowerCase()) && /^[A-Z]/.test(w))
+    .map((w) => w[0])
+    .join('');
+  return a.length >= 3 ? a : null;
+};
+
+/**
+ * The names a line resting on this work must mention, any one of them (C6): the court of a High Court, tribunal or
+ * foreign judgment, the issuer of guidance, the body behind a report or debate, the authors of a paper. Empty when
+ * the work needs none (law, a Supreme Court judgment) or nothing is known to check by.
+ */
+export function attributionFor(w: {
+  authority: string | null;
+  type: string;
+  court: string | null;
+  details?: Record<string, unknown> | null;
+}): string[] {
+  const d = w.details ?? {};
+  const str = (x: unknown) => (typeof x === 'string' && x.trim() ? [x.trim()] : []);
+  const withAcronym = (xs: string[]) => [...xs, ...xs.flatMap((x) => acronym(x) ?? [])];
+  switch (w.authority) {
+    case 'precedent': {
+      const court = str(w.court);
+      return withAcronym([
+        ...court,
+        ...(court.some((c) => /high court/i.test(c)) ? ['High Court'] : []),
+        ...(court.some((c) => /tribunal/i.test(c)) ? ['Tribunal'] : []),
+      ]);
+    }
+    case 'foreign_precedent':
+      return [...str(w.court), 'persuasive'];
+    case 'guidance':
+      return withAcronym(str(d.issuedBy));
+    case 'interpretive_aid':
+      if (w.type === 'law_commission_report') return ['Law Commission', 'Commission'];
+      if (w.type === 'debate') return ['Constituent Assembly', 'Assembly'];
+      if (w.type === 'committee_report') return [...str(d.committee), 'Committee'];
+      return [];
+    case 'opinion':
+      return (Array.isArray(d.authors) ? d.authors : [])
+        .filter((a): a is string => typeof a === 'string' && a.trim().length > 0)
+        .map((a) => a.trim().split(/\s+/).pop()!);
+    default:
+      return [];
+  }
 }

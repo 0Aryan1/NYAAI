@@ -44,6 +44,13 @@ describe('actMentions', () => {
     ]);
   });
 
+  it('reads a year only when it stands alone ("Act 1705ab3c" is not 1705)', () => {
+    expect(classifyGap('Passing of property under the Harbour Test Act 1705ab3c', []).act).toEqual({
+      name: 'Harbour Test Act',
+      year: null,
+    });
+    expect(classifyGap('Passing of property under the Harbour Test Act, 1705.', []).act?.year).toBe(1705);
+  });
   it('ignores the Constitution and sentences that only say "the Act"', () => {
     expect(actMentions('Article 21 of the Constitution')).toEqual([]);
     expect(actMentions('Is the Act valid after amendment?')).toEqual([]);

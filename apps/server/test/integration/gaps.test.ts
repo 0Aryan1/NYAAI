@@ -62,7 +62,9 @@ describe.skipIf(!up)('library gaps and trusted-source lookup (integration)', () 
   const t1 = randomUUID();
   const t2 = randomUUID();
   const editor = randomUUID();
-  const tag = college.slice(0, 8);
+  // Starts with a letter: it follows the Act's name in questions, and "Act 1705ab3c" would read as the year 1705
+  // (the cause of this file's rare failures, found 2026-12-29).
+  const tag = college.slice(0, 8).replace(/^\d/, (d) => 'ghijklmnop'[Number(d)]!);
   const w = uniq();
   // A made-up Act unique to this run, so the test never depends on what the real library holds.
   const actName = `Harbour ${w[0]!.toUpperCase()}${w.slice(1)} Act`;

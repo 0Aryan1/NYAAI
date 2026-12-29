@@ -73,6 +73,13 @@ const WRITER_SYSTEM = [
   '   illustrations and way of explaining: claims of type example or fact. It never supports a statement of law',
   '   (a rule, holding, date, punishment, time limit, mapping or quotation of law): take that from the Act or a',
   '   judgment in SOURCES, or add the question to notFound.',
+  '10. A source whose label carries "USE:" may be used only that way. A Law Commission or committee report or an',
+  '   Assembly debate shows what was recommended or said, never what the law is: claims of type history ("The Law',
+  '   Commission recommended …", "In the Constituent Assembly, Dr Ambedkar said …") or quote, naming the body. A',
+  '   paper is its author\'s view: claims of type opinion ("Baxi argues …"), naming the author. A High Court,',
+  '   tribunal or foreign judgment is named in the line ("The Bombay High Court held …"); a foreign one is said to be',
+  '   persuasive in India. Guidance is named by its issuer and is never what a court held. "quote only": the words',
+  '   exactly as printed, in quotation marks, as a claim of type quote.',
   '',
   'WRITE: make it a lecture, not a list of quotations.',
   '- Each slide teaches one idea: a clear title, then 3–5 short lines a student can read at a glance.',
@@ -191,7 +198,7 @@ export const PROMPTS = {
   // Their effort must match too: an effort change invalidates the cache.
   'writer.part': {
     id: 'writer.part',
-    version: '7',
+    version: '8',
     tier: 'heavy',
     maxOutputTokens: 6000,
     effort: 'medium',
@@ -199,7 +206,7 @@ export const PROMPTS = {
   },
   'writer.repair': {
     id: 'writer.repair',
-    version: '7',
+    version: '8',
     tier: 'heavy',
     maxOutputTokens: 2500,
     effort: 'medium',
