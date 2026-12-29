@@ -7,6 +7,7 @@
  * own reasoning or holding, because check C7 lets a "held" line rest on those labels. Saying "not sure" costs only a
  * paragraph the checks will not use.
  */
+import { ruleRole } from '@nyaai/legal';
 import { PROMPTS, type PromptDefinition } from '@nyaai/prompts';
 import type pg from 'pg';
 import type { Gateway } from '../llm-gateway/index.ts';
@@ -136,5 +137,61 @@ export async function scoreLabeller(
     confusion,
     dangerousExamples: examples,
     costMicroUsd: cost,
+  };
+}
+
+export interface RuleScore {
+  judgments: number;
+  paragraphs: number;
+  /** Paragraphs the rules gave a role (the rest go to the labeller). */
+  fired: number;
+  /** Of those, the same role as the editor's (holding and discussion count as the same: both the court's own). */
+  agree: number;
+  /** The rules called facts, arguments or a lower court's view the court's own holding. */
+  dangerous: number;
+  confusion: Record<string, Record<string, number>>;
+  dangerousExamples: { title: string; paraNo: string | null; gold: string; got: string; text: string }[];
+}
+
+/**
+ * The free wording rules (`ruleRole`, packages/legal) scored against the same answer key, so a change to a rule, or
+ * a new kind of judgment, shows at once. No AI is asked; nothing changes. The stored text no longer marks which parts
+ * were set-off quotations, so the rules see whole paragraphs here (stricter than on loading).
+ */
+export async function scoreRules(db: pg.Pool, opts: { exclude?: string[] } = {}): Promise<RuleScore> {
+  const rows = (
+    await db.query<{ source_id: string; title: string; para_no: string | null; text: string; role: string }>(
+      `select c.source_id, s.title, c.para_no, c.text, c.para_role::text as role
+         from chunks c join sources s on s.id = c.source_id
+        where s.type = 'judgment' and s.roles_sampled and s.status <> 'retired' and not (s.id = any($1::uuid[]))
+          and c.kind <> 'headnote' and c.para_role is not null and c.para_role <> 'unknown'
+        order by s.created_at, c.seq`,
+      [opts.exclude ?? []],
+    )
+  ).rows;
+  const confusion: RuleScore['confusion'] = {};
+  const examples: RuleScore['dangerousExamples'] = [];
+  let fired = 0,
+    agree = 0,
+    dangerous = 0;
+  for (const r of rows) {
+    const got = ruleRole(r.text);
+    if (!got) continue;
+    fired++;
+    (confusion[r.role] ??= {})[got] = (confusion[r.role]![got] ?? 0) + 1;
+    if (got === r.role || (COURT_OWN.has(got) && COURT_OWN.has(r.role))) agree++;
+    else if (COURT_OWN.has(got) && NOT_COURT.has(r.role)) {
+      dangerous++;
+      examples.push({ title: r.title, paraNo: r.para_no, gold: r.role, got, text: r.text.slice(0, 300) });
+    }
+  }
+  return {
+    judgments: new Set(rows.map((r) => r.source_id)).size,
+    paragraphs: rows.length,
+    fired,
+    agree,
+    dangerous,
+    confusion,
+    dangerousExamples: examples,
   };
 }

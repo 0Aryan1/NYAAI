@@ -18,6 +18,7 @@ import {
   textAgreement,
   type JudgmentChunk,
   type PdfJudgmentHint,
+  type PdfLines,
 } from '@nyaai/legal';
 import type pg from 'pg';
 import type { Storage } from '../storage/index.ts';
@@ -37,6 +38,8 @@ export interface JudgmentPdf {
   /** Official citations, "[2014] 13 S.C.R. 895; 2014 INSC 809". */
   citation: string | null;
   hint: PdfJudgmentHint;
+  /** The PDF already read (the eSCR loader reads its first page before loading). */
+  doc?: PdfLines;
 }
 
 export type JudgmentPdfResult =
@@ -50,7 +53,7 @@ export type JudgmentPdfResult =
       keptIds: number;
       keptRoles: number;
       agreement: number | null;
-    } & FinishResult)
+    } & (FinishResult | { labelled: 0; embedded: 0; needsReview: 0; status: 'processing' }))
   | { kind: 'kept_existing'; sourceId: string; agreement: number }
   | { kind: 'mismatch'; sourceId: string; agreement: number }
   | { kind: 'duplicate'; sourceId: string };
@@ -69,7 +72,17 @@ export async function loadJudgmentPdf(
   pdf: JudgmentPdf,
   deps: JudgmentPdfDeps,
   /** `resplit`: the text in use already comes from this same file (a splitter fix), so a scan may replace it. */
-  opts: { replace?: string | null; sourceId?: string | null; provisional?: boolean; resplit?: boolean } = {},
+  /**
+   * `finish: false` stops after stage 4: the source stays "processing" (not searched, not shown) for
+   * `pnpm library finish` to label and embed later (a year of eSCR is loaded free first, then finished).
+   */
+  opts: {
+    replace?: string | null;
+    sourceId?: string | null;
+    provisional?: boolean;
+    resplit?: boolean;
+    finish?: boolean;
+  } = {},
 ): Promise<JudgmentPdfResult> {
   const { library } = deps;
   await deps.progress?.('reading');
@@ -78,7 +91,7 @@ export async function loadJudgmentPdf(
   if (!(await deps.storage.exists(key))) await deps.storage.put(key, pdf.bytes, 'application/pdf');
 
   await deps.progress?.('cleaning');
-  const doc = await pdfLines(pdf.bytes);
+  const doc = pdf.doc ?? (await pdfLines(pdf.bytes));
   const input = pdfToJudgment(doc, pdf.hint);
   const split = splitJudgment(input);
   const court = identifyCourt(input.court);
@@ -209,7 +222,10 @@ export async function loadJudgmentPdf(
   }
 
   // A scanned copy is never official-and-live by itself: its reading errors need the editor's eye.
-  const finished = await finishSource(sourceId, { ...deps, provisional: opts.provisional || doc.scanned });
+  const finished =
+    opts.finish === false
+      ? ({ labelled: 0, embedded: 0, needsReview: 0, status: 'processing' } as const)
+      : await finishSource(sourceId, { ...deps, provisional: opts.provisional || doc.scanned });
   return {
     kind: 'loaded',
     sourceId,

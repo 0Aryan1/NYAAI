@@ -2,6 +2,8 @@
  * Library CLI (development and library-editor support). Runs as nyaai_library, like the worker.
  *   pnpm library finish --all                 stages 5–7 (label, embed, gate) for every source still processing
  *   pnpm library finish --source <uuid>       the same for one source
+ *   pnpm library finish … --no-label          without the online labeller: paragraphs the rules could not place
+ *                                             stay "not sure" for `relabel --batch` (half price); embedding only
  *   pnpm library relabel (--all | --source <uuid>)
  *                                             ask the labeller again about judgment paragraphs left "not sure"
  *                                             (finished without the labeller); only labels change; skips judgments
@@ -13,6 +15,8 @@
  *                                             ended (safe to run again)
  *   pnpm library label-eval                   score the labeller against the judgments whose labels the editor
  *                                             checked (nothing changes; about US$0.02 a run)
+ *   pnpm library label-eval --rules           the same for the free wording rules (no AI; exits 2 on a dangerous
+ *                                             mistake)
  *   pnpm library kanoon --tid 1214064 [--tid …]   load judgments from Indian Kanoon (provisional, expiring)
  *   pnpm library gaps [--state waiting|all|open|…]   the library-gap list, most teachers first
  *   pnpm library lookup --question "…" [--as teacher.a@cnlu.ac.in]
@@ -49,12 +53,21 @@
  *                                             the duplicate check over the whole library (or one source): the same
  *                                             file, paragraphs, citation, parties and date, or Act; each possible
  *                                             second copy is put to the editor on the review screen, never merged
+ *   pnpm library escr --year <yyyy> [--limit n] [--finish] [--dry]
+ *                                             a year of the Supreme Court Reports from the eSCR mirror (step 13),
+ *                                             one item per judgment: the citation and date the PDF prints on its first
+ *                                             page are checked against the catalogue; a disagreement is kept for the
+ *                                             editor and that judgment waits for her ("not yet reviewed"). Free: it
+ *                                             stops before labelling and embedding (sources stay "processing") unless
+ *                                             --finish (embeds; needs Voyage). Then: finish --all --no-label, relabel
+ *                                             --all --batch, batches. Judgments already held are skipped. --dry
+ *                                             downloads and checks the PDFs, writes nothing
  *   pnpm library runs [--run <id>] [--limit 20]
  *                                             the logbook of loads (step 12): each run's adapter, status, items done,
  *                                             skipped, failed and not tried, cost, time and what it wrote; --run lists
  *                                             one run's items with their results and errors
  *   pnpm library runs --retry <id>          load the failed and unstarted items of a run again, as a new run
- *   Every command that loads or changes works (finish, relabel, kanoon, reload, resplit, official, pack) records
+ *   Every command that loads or changes works (finish, relabel, kanoon, reload, resplit, official, pack, escr) records
  *   a run; a run stops after five failures in a row with the same error, leaving the rest to retry.
  *   pnpm library relink [--dry]             keep the Kanoon link of each official copy that replaced a Kanoon text
  *                                             (from the Kanoon file still in storage; nothing fetched), so a lookup
@@ -69,6 +82,7 @@ import { loadConfig } from '../src/config.ts';
 import { usageSink } from '../src/services/usage/index.ts';
 import {
   batchGatewayFrom,
+  escrFrom,
   gatewayFrom,
   indiaCodeFrom,
   kanoonFrom,
@@ -81,7 +95,7 @@ import { actDetails } from '../src/services/ingest/india-code.ts';
 import { findDuplicates, recordDuplicates } from '../src/services/ingest/duplicates.ts';
 import { assignIdentifiers } from '../src/services/ingest/identifiers.ts';
 import { collectBatches } from '../src/services/ingest/batch-label.ts';
-import { scoreLabeller } from '../src/services/ingest/label-eval.ts';
+import { scoreLabeller, scoreRules } from '../src/services/ingest/label-eval.ts';
 import type { IndiaCodeAct } from '../src/services/india-code/index.ts';
 import { createGapLookup, searchWithLookup, type TenantRunner } from '../src/services/lookup/index.ts';
 import {
@@ -112,12 +126,16 @@ const { values } = parseArgs({
     batch: { type: 'boolean' },
     exclude: { type: 'string', multiple: true },
     v1: { type: 'boolean' },
+    rules: { type: 'boolean' },
     grant: { type: 'string' },
     ref: { type: 'string' },
     credit: { type: 'string' },
     run: { type: 'string' },
     retry: { type: 'string' },
     limit: { type: 'string' },
+    year: { type: 'string' },
+    finish: { type: 'boolean' },
+    'no-label': { type: 'boolean' },
   },
 });
 
@@ -185,15 +203,21 @@ function printSummary(s: RunSummary): void {
   if (c.failed + c.pending) console.log(`  to load the rest again: pnpm library runs --retry ${s.runId}`);
 }
 
-/** A dry run searches only: the handlers run outside the logbook (nothing is fetched or written). */
+/** A dry run searches only: the handlers run outside the logbook (nothing is written). */
 async function dryCli(adapter: string, items: LoadItem[]): Promise<void> {
-  for (const it of items)
+  const tally = new Map<string, number>();
+  for (const it of items) {
+    let outcome = 'failed';
     try {
       const r = await adapters[adapter]!.handler(it.input as never, { runId: 'dry', key: it.key, usage });
+      outcome = r.outcome;
       console.log(`  ${it.key}: ${r.detail ?? r.outcome}`);
     } catch (err) {
       console.log(`  ${it.key}: FAILED ${err instanceof Error ? err.message : String(err)}`);
     }
+    tally.set(outcome, (tally.get(outcome) ?? 0) + 1);
+  }
+  console.log(`dry run, nothing written: ${[...tally].map(([k, n]) => `${n} ${k}`).join(', ')}`);
 }
 
 /** Source ids as run items. */
@@ -206,11 +230,33 @@ try {
           await library.query<{ id: string }>("select id from sources where status = 'processing' order by created_at")
         ).rows.map((r) => r.id)
       : (values.source ?? []);
-    await runCli('finish', sourceItems(ids), { all: !!values.all });
+    const noLabel = !!values['no-label'];
+    await runCli(
+      'finish',
+      ids.map((id) => ({ key: `source:${id}`, input: { sourceId: id, noLabel } })),
+      { all: !!values.all, noLabel },
+    );
   } else if (command === 'relabel' && values.batch) {
     // Step 10: the same question as a batch, at half price; the answers arrive within 24 hours (`pnpm library batches`).
     const sourceIds = values.all ? null : (values.source ?? []);
     await runCli('relabel_batch', [{ key: 'batch', input: { sourceIds } }], { all: !!values.all });
+  } else if (command === 'label-eval' && values.rules) {
+    // The free wording rules against the same answer key (no AI; nothing changes).
+    const r = await scoreRules(library, { exclude: values.exclude });
+    console.log(
+      `rules: ${r.judgments} checked judgment(s), ${r.paragraphs} paragraph(s) with a role from the editor; the rules placed ${r.fired}`,
+    );
+    console.log(`  same as the editor: ${r.agree} of ${r.fired}`);
+    console.log(`  DANGEROUS (facts, arguments or a lower court called the court's own): ${r.dangerous}`);
+    for (const [gold, row] of Object.entries(r.confusion))
+      console.log(
+        `  editor ${gold}: ${Object.entries(row)
+          .map(([k, n]) => `${n} ${k}`)
+          .join(', ')}`,
+      );
+    for (const x of r.dangerousExamples)
+      console.log(`  - ${x.title} para ${x.paraNo ?? '?'} (editor ${x.gold}, rules ${x.got}): ${x.text}`);
+    if (r.dangerous) process.exitCode = 2;
   } else if (command === 'label-eval') {
     // Step 11: the labeller against the judgments whose labels the editor checked (nothing in the library changes).
     if (!deps.gateway) throw new Error('label-eval needs ANTHROPIC_API_KEY (with credits): it asks the labeller');
@@ -649,6 +695,17 @@ try {
         }
       }
     }
+  } else if (command === 'escr') {
+    // Step 13: a year of the Supreme Court Reports, one judgment per item, in the report's order (volume, page).
+    const year = Number(values.year);
+    if (!Number.isInteger(year) || year < 1950) throw new Error('escr needs --year <yyyy> (1950 or later)');
+    const limit = values.limit ? Number(values.limit) : undefined;
+    const records = (await escrFrom(storageFrom(config), config).catalog(year))
+      .sort((a, b) => a.path.localeCompare(b.path, 'en', { numeric: true }))
+      .slice(0, limit);
+    const items = records.map((r) => ({ key: `escr:${r.path}`, input: { record: r, finish: !!values.finish } }));
+    if (values.dry) await dryCli('escr', items);
+    else await runCli('escr', items, { year, limit: limit ?? null, finish: !!values.finish });
   } else if (command === 'runs') {
     // Step 12: the logbook of loads. --run shows one; --retry loads its failed and unstarted items again.
     if (values.retry) {
@@ -708,7 +765,7 @@ try {
     }
   } else {
     console.error(
-      'Usage: pnpm library finish (--all | --source <id>) | relabel (--all | --source <id>) [--batch] | batches | kanoon --tid <n> | gaps [--state …] | lookup (--question "…" [--as <email>] | --gap <id>) | pack --file <pack.json> [--only acts|cases] [--dry] | official [--source <id>] [--dry] | terms [--grant <key> --credit "…" --ref "…"] | identifiers [--source <id>] [--acts] [--dry] | duplicates [--source <id>] [--dry] | runs [--run <id>] [--retry <id>]',
+      'Usage: pnpm library finish (--all | --source <id>) | relabel (--all | --source <id>) [--batch] | batches | label-eval [--rules] [--exclude <id>] | kanoon --tid <n> | gaps [--state …] | lookup (--question "…" [--as <email>] | --gap <id>) | pack --file <pack.json> [--only acts|cases] [--dry] | official [--source <id>] [--dry] | terms [--grant <key> --credit "…" --ref "…"] | identifiers [--source <id>] [--acts] [--dry] | duplicates [--source <id>] [--dry] | runs [--run <id>] [--retry <id>] | escr --year <yyyy> [--limit n] [--finish] [--dry]',
     );
     process.exitCode = 1;
   }

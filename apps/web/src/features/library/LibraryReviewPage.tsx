@@ -34,6 +34,11 @@ import { ShowMore } from '@/shared/ui/show-more';
 import type { ReviewJudgmentList } from '@nyaai/shared';
 
 const judgmentsOf = (p: ReviewJudgmentList) => p.judgments;
+const CHECK_FIELD = {
+  neutral_citation: 'Neutral citation',
+  scr_citation: 'Supreme Court Reports citation',
+  decided_on: 'Date of judgment',
+} as const;
 
 /** The three checks that move a judgment to "Done", each with a jump to where it is done. */
 function Checklist({ steps }: { steps: ChecklistStep[] }) {
@@ -375,6 +380,31 @@ export function LibraryReviewPage() {
                     Same case: remove this copy
                   </Button>
                 </div>
+              </section>
+            )}
+
+            {j.catalogueChecks.length > 0 && (
+              <section
+                aria-labelledby="catalogue"
+                className="rounded-card border border-flag-yellow bg-flag-yellow-bg p-5"
+              >
+                <h3 id="catalogue" className="font-semibold">
+                  Check the citation
+                </h3>
+                <p className="mt-1 max-w-prose text-sm">
+                  The official catalogue and the judgment’s own PDF print different details. The library uses the one
+                  marked “used”. Check the first page of the PDF: approving this judgment confirms what is used. If it
+                  is wrong, do not approve it; tell the library owner.
+                </p>
+                <ul className="mt-3 space-y-1 text-sm">
+                  {j.catalogueChecks.map((c) => (
+                    <li key={c.field}>
+                      <span className="font-medium">{CHECK_FIELD[c.field]}:</span> catalogue {c.catalogue}
+                      {c.used === 'catalogue' ? ' (used)' : ''} · PDF {c.document}
+                      {c.used === 'document' ? ' (used)' : ''}
+                    </li>
+                  ))}
+                </ul>
               </section>
             )}
 

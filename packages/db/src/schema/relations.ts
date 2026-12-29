@@ -1,18 +1,27 @@
 import { relations } from "drizzle-orm/relations";
-import { colleges, inviteAllowlist, users, consents, templates, courses, lectures, slides, slideVersions, sources, ingestRuns, researchRuns, researchQuestions, evidenceItems, citations, legalConcepts, conceptLinks, lectureInputs, coverageItems, courseUnits, caseTreatments, uploads, teacherProfiles, libraryGaps, sourceCopies, chunks, sourceIdentifiers, sourceLinks, duplicatePairs, aiBatches, lawMappings, lawMappingItems, libraryGapAskers, aiBatchItems, ingestRunItems } from "./schema";
+import { colleges, metadataChecks, sources, ingestRuns, users, inviteAllowlist, consents, templates, courses, lectures, slides, slideVersions, researchRuns, researchQuestions, evidenceItems, citations, legalConcepts, conceptLinks, lectureInputs, coverageItems, courseUnits, caseTreatments, uploads, teacherProfiles, libraryGaps, sourceCopies, chunks, sourceIdentifiers, sourceLinks, duplicatePairs, aiBatches, lawMappings, lawMappingItems, libraryGapAskers, aiBatchItems, ingestRunItems } from "./schema";
 
-export const inviteAllowlistRelations = relations(inviteAllowlist, ({one}) => ({
+export const metadataChecksRelations = relations(metadataChecks, ({one}) => ({
 	college: one(colleges, {
-		fields: [inviteAllowlist.collegeId],
+		fields: [metadataChecks.collegeId],
 		references: [colleges.id]
 	}),
+	source: one(sources, {
+		fields: [metadataChecks.sourceId],
+		references: [sources.id]
+	}),
+	ingestRun: one(ingestRuns, {
+		fields: [metadataChecks.loadRunId],
+		references: [ingestRuns.id]
+	}),
 	user: one(users, {
-		fields: [inviteAllowlist.invitedBy],
+		fields: [metadataChecks.decidedBy],
 		references: [users.id]
 	}),
 }));
 
 export const collegesRelations = relations(colleges, ({many}) => ({
+	metadataChecks: many(metadataChecks),
 	inviteAllowlists: many(inviteAllowlist),
 	users: many(users),
 	libraryGaps: many(libraryGaps),
@@ -20,7 +29,71 @@ export const collegesRelations = relations(colleges, ({many}) => ({
 	aiBatches: many(aiBatches),
 }));
 
+export const sourcesRelations = relations(sources, ({one, many}) => ({
+	metadataChecks: many(metadataChecks),
+	user: one(users, {
+		fields: [sources.ownerId],
+		references: [users.id]
+	}),
+	source: one(sources, {
+		fields: [sources.maybeSameAs],
+		references: [sources.id],
+		relationName: "sources_maybeSameAs_sources_id"
+	}),
+	sources: many(sources, {
+		relationName: "sources_maybeSameAs_sources_id"
+	}),
+	ingestRun: one(ingestRuns, {
+		fields: [sources.loadRunId],
+		references: [ingestRuns.id]
+	}),
+	conceptLinks: many(conceptLinks),
+	caseTreatments_citedSourceId: many(caseTreatments, {
+		relationName: "caseTreatments_citedSourceId_sources_id"
+	}),
+	caseTreatments_citingSourceId: many(caseTreatments, {
+		relationName: "caseTreatments_citingSourceId_sources_id"
+	}),
+	sourceCopies: many(sourceCopies),
+	chunks_sourceId: many(chunks, {
+		relationName: "chunks_sourceId_sources_id"
+	}),
+	chunks_changedBy: many(chunks, {
+		relationName: "chunks_changedBy_sources_id"
+	}),
+	sourceIdentifiers: many(sourceIdentifiers),
+	sourceLinks_fromSource: many(sourceLinks, {
+		relationName: "sourceLinks_fromSource_sources_id"
+	}),
+	sourceLinks_toSource: many(sourceLinks, {
+		relationName: "sourceLinks_toSource_sources_id"
+	}),
+	duplicatePairs_keepId: many(duplicatePairs, {
+		relationName: "duplicatePairs_keepId_sources_id"
+	}),
+	duplicatePairs_otherId: many(duplicatePairs, {
+		relationName: "duplicatePairs_otherId_sources_id"
+	}),
+}));
+
+export const ingestRunsRelations = relations(ingestRuns, ({one, many}) => ({
+	metadataChecks: many(metadataChecks),
+	sources: many(sources),
+	sourceCopies: many(sourceCopies),
+	ingestRun: one(ingestRuns, {
+		fields: [ingestRuns.retryOf],
+		references: [ingestRuns.id],
+		relationName: "ingestRuns_retryOf_ingestRuns_id"
+	}),
+	ingestRuns: many(ingestRuns, {
+		relationName: "ingestRuns_retryOf_ingestRuns_id"
+	}),
+	aiBatches: many(aiBatches),
+	ingestRunItems: many(ingestRunItems),
+}));
+
 export const usersRelations = relations(users, ({one, many}) => ({
+	metadataChecks: many(metadataChecks),
 	inviteAllowlists: many(inviteAllowlist),
 	consents: many(consents),
 	templates: many(templates),
@@ -35,6 +108,17 @@ export const usersRelations = relations(users, ({one, many}) => ({
 	libraryGaps: many(libraryGaps),
 	duplicatePairs: many(duplicatePairs),
 	libraryGapAskers: many(libraryGapAskers),
+}));
+
+export const inviteAllowlistRelations = relations(inviteAllowlist, ({one}) => ({
+	college: one(colleges, {
+		fields: [inviteAllowlist.collegeId],
+		references: [colleges.id]
+	}),
+	user: one(users, {
+		fields: [inviteAllowlist.invitedBy],
+		references: [users.id]
+	}),
 }));
 
 export const consentsRelations = relations(consents, ({one}) => ({
@@ -93,67 +177,6 @@ export const slideVersionsRelations = relations(slideVersions, ({one}) => ({
 		fields: [slideVersions.slideId],
 		references: [slides.id]
 	}),
-}));
-
-export const sourcesRelations = relations(sources, ({one, many}) => ({
-	user: one(users, {
-		fields: [sources.ownerId],
-		references: [users.id]
-	}),
-	source: one(sources, {
-		fields: [sources.maybeSameAs],
-		references: [sources.id],
-		relationName: "sources_maybeSameAs_sources_id"
-	}),
-	sources: many(sources, {
-		relationName: "sources_maybeSameAs_sources_id"
-	}),
-	ingestRun: one(ingestRuns, {
-		fields: [sources.loadRunId],
-		references: [ingestRuns.id]
-	}),
-	conceptLinks: many(conceptLinks),
-	caseTreatments_citedSourceId: many(caseTreatments, {
-		relationName: "caseTreatments_citedSourceId_sources_id"
-	}),
-	caseTreatments_citingSourceId: many(caseTreatments, {
-		relationName: "caseTreatments_citingSourceId_sources_id"
-	}),
-	sourceCopies: many(sourceCopies),
-	chunks_sourceId: many(chunks, {
-		relationName: "chunks_sourceId_sources_id"
-	}),
-	chunks_changedBy: many(chunks, {
-		relationName: "chunks_changedBy_sources_id"
-	}),
-	sourceIdentifiers: many(sourceIdentifiers),
-	sourceLinks_fromSource: many(sourceLinks, {
-		relationName: "sourceLinks_fromSource_sources_id"
-	}),
-	sourceLinks_toSource: many(sourceLinks, {
-		relationName: "sourceLinks_toSource_sources_id"
-	}),
-	duplicatePairs_keepId: many(duplicatePairs, {
-		relationName: "duplicatePairs_keepId_sources_id"
-	}),
-	duplicatePairs_otherId: many(duplicatePairs, {
-		relationName: "duplicatePairs_otherId_sources_id"
-	}),
-}));
-
-export const ingestRunsRelations = relations(ingestRuns, ({one, many}) => ({
-	sources: many(sources),
-	sourceCopies: many(sourceCopies),
-	ingestRun: one(ingestRuns, {
-		fields: [ingestRuns.retryOf],
-		references: [ingestRuns.id],
-		relationName: "ingestRuns_retryOf_ingestRuns_id"
-	}),
-	ingestRuns: many(ingestRuns, {
-		relationName: "ingestRuns_retryOf_ingestRuns_id"
-	}),
-	aiBatches: many(aiBatches),
-	ingestRunItems: many(ingestRunItems),
 }));
 
 export const researchQuestionsRelations = relations(researchQuestions, ({one, many}) => ({

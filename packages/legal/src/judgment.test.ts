@@ -110,6 +110,50 @@ describe('rules', () => {
     expect(ruleRole('The High Court held that the contract was not frustrated.')).toBe('lower_court_summary');
   });
 
+  it("never takes another court's words, or the history of the case, as this court's holding", () => {
+    // A quoted earlier judgment.
+    expect(ruleRole('In Smith v. Jones this Court observed: "We hold that the clause is void."')).toBeNull();
+    expect(ruleRole('It was said in Bharat Aluminium: “In our view, Part I does not apply.”')).toBeNull();
+    // The history of the case, told in the past tense.
+    expect(ruleRole('Accordingly, the suit was dismissed by the trial court on 3 March 2001.')).toBeNull();
+    expect(ruleRole('In view of the above, the High Court allowed the writ petition.')).not.toBe('holding');
+    expect(ruleRole('In view of the above, the appellant filed a fresh application.')).toBeNull();
+    expect(ruleRole('The order was set aside by the Division Bench.')).not.toBe('holding');
+    // Law stated in general, or a hypothetical, is not the order in this case.
+    expect(ruleRole('Once an award is set aside, the parties may arbitrate again.')).toBeNull();
+    expect(ruleRole('It is only if the appeal is allowed that the decree merges.')).toBeNull();
+    // This court's own order and conclusion.
+    expect(ruleRole('Accordingly, the appeal is allowed and the impugned order is set aside.')).toBe('holding');
+    expect(ruleRole('In view of the above discussion, we are unable to accept the plea.')).toBe('holding');
+    expect(ruleRole('For the reasons stated above, the civil appeals stand dismissed.')).toBe('holding');
+    expect(ruleRole('The special leave petitions are dismissed.')).toBe('holding');
+  });
+
+  it('labels a paragraph by its own words, not the quotation set off inside it', () => {
+    const r = splitJudgment({
+      caseName: 'A v. B',
+      decidedOn: '2020-01-01',
+      court: 'Supreme Court of India',
+      citations: [],
+      author: null,
+      bench: [],
+      reporterNote: { majority: [], concurring: [], dissenting: [] },
+      quotesMarked: true,
+      headnote: null,
+      blocks: [
+        { text: '1. The appellant relies on an earlier decision of this Court, which reads:', page: 1, quoted: false },
+        { text: 'We hold that the arbitration clause survives the contract.', page: 1, quoted: true },
+        { text: '2. The facts are these.', page: 1, quoted: false },
+        { text: '3. The respondent leased the land in 1990.', page: 1, quoted: false },
+        { text: '4. The appeal is dismissed.', page: 1, quoted: false },
+      ],
+    });
+    const role = (no: string) => r.chunks.find((c) => c.paraNo === no)?.role;
+    expect(r.chunks.find((c) => c.paraNo === '1')?.text).toContain('We hold');
+    expect(role('1')).toBeNull();
+    expect(role('4')).toBe('holding');
+  });
+
   it('needs numbers rising one by one through most of the text to trust court numbering', () => {
     const b = (text: string) => ({ text, page: null, quoted: false });
     expect(courtNumbering([b('1. A'), b('2. B'), b('3. C'), b('4. D')])).toBe(true);

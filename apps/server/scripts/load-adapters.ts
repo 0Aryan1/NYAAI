@@ -10,12 +10,16 @@ import type pg from 'pg';
 import { z } from 'zod';
 import {
   caseMatches,
+  checkEscrRecord,
+  escrTitle,
   kanoonToJudgment,
+  parseCitations,
   pdfToJudgment,
   pickAct,
   pickCaseHit,
   pickEscrByDate,
   pickEscrRecord,
+  readEscrFront,
   sameAct,
   splitJudgment,
   titleQuery,
@@ -36,6 +40,7 @@ import {
 } from '../src/services/factory/index.ts';
 import type { Kanoon } from '../src/services/kanoon/index.ts';
 import type { Escr } from '../src/services/escr/index.ts';
+import type { Storage } from '../src/services/storage/index.ts';
 import type { ItemContext, ItemHandler, ItemResult } from '../src/services/ingest/runs.ts';
 import { pdfIsScanned, pdfLines } from '../src/services/ingest/extract.ts';
 import { loadJudgmentPdf, type JudgmentPdfResult } from '../src/services/ingest/judgment-pdf.ts';
@@ -74,7 +79,14 @@ export const Pack = z.object({
 });
 
 /** Outcomes that need the library editor (the pack command exits with 2 when any item ends this way). */
-export const NEEDS_EDITOR = new Set(['not_found', 'ambiguous', 'no_pdf', 'missing_sections', 'mismatch']);
+export const NEEDS_EDITOR = new Set([
+  'not_found',
+  'ambiguous',
+  'no_pdf',
+  'missing_sections',
+  'mismatch',
+  'citation_mismatch',
+]);
 
 export interface Adapter {
   version: string;
@@ -114,13 +126,14 @@ export const runVersions = (config: Config) => ({
 
 export function loadAdapters(
   config: Config,
-  base: { library: pg.Pool; progress?: (s: string) => void },
+  /** `storage` and `escr` stand in for the real ones in tests. */
+  base: { library: pg.Pool; progress?: (s: string) => void; storage?: Storage; escr?: Escr },
   opts: { dry?: boolean } = {},
 ): Record<string, Adapter> {
   const { library } = base;
-  const storage = storageFrom(config);
+  const storage = base.storage ?? storageFrom(config);
   const gateway = gatewayFrom(config);
-  const escr: Escr = escrFrom(storage, config);
+  const escr: Escr = base.escr ?? escrFrom(storage, config);
   const indiaCode = indiaCodeFrom(config);
   /** What finishing a source needs, with this item's usage sink. */
   const depsFor = (usage: UsageSink) => ({
@@ -156,12 +169,15 @@ export function loadAdapters(
   /** One adapter, typed by its own input. */
   const def = <I>(a: { version: string; handler: ItemHandler<I> }): Adapter => a as unknown as Adapter;
   const adapters: Record<string, Adapter> = {
-    /** Stages 5–7 (label, embed, gate) for a source still processing. */
+    /**
+     * Stages 5–7 (label, embed, gate) for a source still processing. `noLabel`: no online labeller; the paragraphs the
+     * rules could not place stay "not sure" for `pnpm library relabel --batch` (half price).
+     */
     finish: def({
       version: '1',
-      handler: async ({ sourceId }: { sourceId: string }, ctx) => {
+      handler: async ({ sourceId, noLabel }: { sourceId: string; noLabel?: boolean }, ctx) => {
         const t = Date.now();
-        const r = await finishSource(sourceId, depsFor(ctx.usage));
+        const r = await finishSource(sourceId, { ...depsFor(ctx.usage), ...(noLabel ? { gateway: null } : {}) });
         return {
           outcome: r.status,
           sourceIds: [sourceId],
@@ -383,6 +399,84 @@ export function loadAdapters(
       },
     }),
 
+    /**
+     * One judgment of the Supreme Court Reports by its eSCR catalogue entry (step 13). The citation and date its PDF
+     * prints on the first page are checked against the catalogue (`checkEscrRecord`): a disagreement is recorded in
+     * metadata_checks and the judgment waits for the editor. Stops after stage 4 unless `finish` (then embedded, with
+     * no online labeller: the "not sure" paragraphs go to `relabel --batch` at half price). With `dry` the PDF is
+     * read and checked, nothing written.
+     */
+    escr: def({
+      version: '1',
+      handler: async ({ record, finish }: { record: EscrRecord; finish?: boolean }, ctx) => {
+        const name = escrTitle(record.title);
+        if (!record.english) return { outcome: 'no_english', skipped: true, detail: `${name}: no English text` };
+        const held = await heldEscr(record);
+        if (held?.origin === 'court_site')
+          return { outcome: 'already_held', skipped: true, detail: `${name}: already in the library as ${held.id}` };
+        if (held)
+          return {
+            outcome: 'held_other_copy',
+            skipped: true,
+            detail: `${name}: held from ${held.origin} as ${held.id}; \`pnpm library official --source ${held.id}\` puts the official text in use`,
+          };
+        const t = Date.now();
+        const { bytes, url } = await escr.pdf(record);
+        const doc = await pdfLines(bytes);
+        const checked = checkEscrRecord(
+          record,
+          readEscrFront(doc.pages[0]?.lines.map((l) => l.text) ?? []),
+          doc.scanned,
+        );
+        const flags = checked.disagreements.length
+          ? ` — CATALOGUE DISAGREES: ${checked.disagreements
+              .map((d) => `${d.field} catalogue "${d.catalogue}", PDF "${d.document}" (${d.used} used)`)
+              .join('; ')}`
+          : '';
+        if (opts.dry)
+          return {
+            outcome: flags ? 'citation_mismatch' : 'found',
+            detail: `${name}: ${checked.citation ?? 'no citation'}${doc.scanned ? ' (scan)' : ''}${flags}`,
+          };
+        const r = await loadJudgmentPdf(
+          {
+            bytes,
+            url,
+            origin: 'court_site',
+            citation: checked.citation,
+            hint: { caseName: name, decidedOn: checked.decidedOn, court: 'Supreme Court of India' },
+            doc,
+          },
+          { ...depsFor(ctx.usage), gateway: null, storage },
+          { provisional: checked.disagreements.length > 0, finish: finish ?? false },
+        );
+        if (r.kind !== 'loaded')
+          return {
+            outcome: pdfOutcome(r),
+            skipped: r.kind === 'duplicate',
+            sourceIds: [pdfSource(r)],
+            detail: `${name}: ${describePdf(r)}`,
+          };
+        for (const d of checked.disagreements)
+          await library.query(
+            `insert into metadata_checks (source_id, field, catalogue, document, used, load_run_id)
+             values ($1, $2, $3, $4, $5, $6)
+             on conflict (source_id, field) do update
+               set verdict = case when (metadata_checks.catalogue, metadata_checks.document, metadata_checks.used)
+                                       = (excluded.catalogue, excluded.document, excluded.used)
+                                  then metadata_checks.verdict else 'open' end,
+                   catalogue = excluded.catalogue, document = excluded.document, used = excluded.used,
+                   load_run_id = excluded.load_run_id`,
+            [r.sourceId, d.field, d.catalogue, d.document, d.used, ctx.runId],
+          );
+        return {
+          outcome: flags ? 'citation_mismatch' : r.status === 'processing' ? 'loaded_unfinished' : 'loaded',
+          sourceIds: [r.sourceId],
+          detail: `${name}: ${checked.citation ?? 'no citation'}, ${describePdf(r)}${flags} (${secs(t)})`,
+        };
+      },
+    }),
+
     /** One Act or leading case of a course pack. */
     pack: def({
       version: '1',
@@ -393,6 +487,34 @@ export function loadAdapters(
         input.kind === 'act' ? packAct(PackAct.parse(input.act), ctx) : packCase(PackCase.parse(input.case), ctx),
     }),
   };
+
+  /**
+   * The judgment this catalogue entry names, if the library has it: the same file, or the same Supreme Court Reports
+   * or neutral citation on a judgment of the same date (a wrong catalogue citation can be another case's).
+   */
+  async function heldEscr(record: EscrRecord): Promise<{ id: string; origin: string } | null> {
+    const cites = parseCitations([record.citation, record.neutralCitation].filter(Boolean).join('; '), {
+      supremeCourt: true,
+    })
+      .filter((i) => i.scheme === 'scr' || i.scheme === 'neutral')
+      .map((i) => `${i.scheme}:${i.normalized}`);
+    return (
+      (
+        await library.query<{ id: string; origin: string }>(
+          `select s.id, s.origin from sources s
+            where s.type = 'judgment' and s.status <> 'retired' and (
+                  s.url = $1
+               or exists (select 1 from source_copies c where c.source_id = s.id and c.url = $1)
+               or exists (select 1 from source_identifiers i where i.source_id = s.id
+                           and ((i.scheme = 'escr_path' and i.normalized = lower($2))
+                             or (i.scheme || ':' || i.normalized = any($3::text[])
+                                 and (s.decided_on is null or $4::date is null or s.decided_on = $4::date)))))
+            order by (s.origin = 'court_site') desc, s.created_at limit 1`,
+          [escr.url(record), record.path, cites, record.decidedOn],
+        )
+      ).rows[0] ?? null
+    );
+  }
 
   async function packAct(a: z.infer<typeof PackAct>, ctx: ItemContext): Promise<ItemResult> {
     const have = (

@@ -8,7 +8,8 @@
  * - Embed: Voyage `voyage-law-2` on `header + text`. A section split into children is searched through its
  *   children, so the parent is not embedded (it is still what the writer receives, LLD §7.5).
  * - Gate (LLD §6.6): required labels; official origin → live (plus a "sample this source" item for the library
- *   editor); Indian Kanoon → provisional ("not yet reviewed"); a chunk missing required labels → needs_review.
+ *   editor); Indian Kanoon, a scan, or an open catalogue disagreement (metadata_checks) → provisional ("not yet
+ *   reviewed"); a chunk missing required labels → needs_review.
  * - Identifiers (library step 7): citations, links and Act numbers in one standard form; the work's and units'
  *   addresses (`identifiers.ts`).
  * - Duplicates (library step 6): the source is checked against the whole library; a possible second copy is put to
@@ -96,8 +97,10 @@ function missingLabels(
 export async function finishSource(sourceId: string, deps: FinishDeps): Promise<FinishResult> {
   const { library } = deps;
   const src = (
-    await library.query<{ id: string; origin: string; type: string; college_id: string }>(
-      'select id, origin, type, college_id from sources where id = $1',
+    await library.query<{ id: string; origin: string; type: string; college_id: string; held: boolean }>(
+      `select id, origin, type, college_id,
+              scanned or exists (select 1 from metadata_checks m where m.source_id = s.id and m.verdict = 'open') as held
+         from sources s where id = $1`,
       [sourceId],
     )
   ).rows[0];
@@ -152,7 +155,8 @@ export async function finishSource(sourceId: string, deps: FinishDeps): Promise<
   }
 
   // 7. Gate.
-  const official = OFFICIAL.has(src.origin) && !deps.provisional;
+  // A scan (reading errors) or a citation the catalogue and the document disagree on (step 13) waits for the editor.
+  const official = OFFICIAL.has(src.origin) && !deps.provisional && !src.held;
   const goodStatus = official ? 'live' : 'provisional';
   let needsReview = 0;
   for (const c of chunks) {

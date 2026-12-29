@@ -23,6 +23,8 @@ export interface Escr {
   catalog(year: number): Promise<EscrRecord[]>;
   /** The year folders worth searching for a case decided in `year` (a December judgment may be reported next year). */
   candidates(year: number): Promise<EscrRecord[]>;
+  /** The official PDF's link. */
+  url(record: EscrRecord): string;
   /** The official PDF and the link it came from. */
   pdf(record: EscrRecord): Promise<{ bytes: Uint8Array; url: string }>;
 }
@@ -170,6 +172,7 @@ export function createEscr(cfg: EscrConfig): Escr {
       const years = [year, year + 1, year - 1].filter((y) => y >= 1950 && y <= thisYear);
       return (await Promise.all(years.map(catalog))).flat();
     },
+    url: (record) => `${base}/data/pdf/year=${record.year}/english/${record.path}_EN.pdf`,
     async pdf(record) {
       const url = `${base}/data/pdf/year=${record.year}/english/${record.path}_EN.pdf`;
       const bytes = await get(url, MAX_PDF_BYTES);

@@ -271,8 +271,10 @@ Agreed order. After every step the updated plan is shown to the owner.
 - [x] 11. Better labelling; relabel the "not sure" paragraphs (2026-12-29: `pnpm library label-eval` scores the labeller against the editor's checked judgments; labeller v2 with the judgment's name and each paragraph's place, slightly safer; 1,254 paragraphs sent as one batch, answered in under 2 minutes: 440 placed, 814 still not sure, US$0.05)
 - [ ] (Library editor) Re-check the paragraph labels of BGS SGS Soma JV v. NHPC (2019): marked "Labels checked" on 2026-11-29, but paragraphs 2–65 are stored as facts though much of it is the court's reasoning; untick, fix, tick again (see memory.md, 2026-12-29)
 - [x] 12. Status, retry, cost and quality tracking for every load (2026-12-29: migration 0031 `ingest_run_items`; every CLI load and worker library job is a run with each item's result, works, cost and error; five failures in a row stop a run; `pnpm library runs [--run <id>] [--retry <id>]`; a quality summary per run for step 15; 7 new tests)
-- [ ] 13. Stage 2: the eSCR adapter (read the citation from the PDF's first page and send a disagreement with the metadata to the editor: the metadata gave 2024 INSC 4354 for 2024 INSC 435)
-- [ ] 14. Load one recent year of eSCR (~500 judgments) (needs credits)
+- [x] 13. Stage 2: the eSCR adapter (2026-12-30: migration 0032 `metadata_checks`; `pnpm library escr --year <yyyy>` reads each PDF's first page and checks its citation and date against the catalogue; a disagreement is kept for the editor and holds the judgment back until she approves it; free by default (stops before labelling and embedding); `finish --no-label`; 11 new tests)
+- [x] Before 14: the free paragraph rules made safer (2026-12-30: quotations and the history of the case are never a holding; `pnpm library label-eval --rules`, free: 25 of 27 as the editor, 0 dangerous; 2 new tests)
+- [ ] (Owner) Decide about the 148 stored labels the old rules made in 42 judgments (90 "holding"): reset to "not sure" for the batch labeller, or leave
+- [ ] 14. Load one recent year of eSCR (782 judgments in 2024; 29 catalogue disagreements will wait for the editor) (needs credits)
 - [ ] 15. Measure cost, time, size and label quality; report in a table
 - [ ] 16. (Owner) Decide whether to go ahead
 - [ ] 17. Stage 3: law versions with in-force dates; load the Company Law Acts

@@ -210,6 +210,17 @@ export async function getJudgment(c: pg.PoolClient, id: string): Promise<ReviewJ
       [id],
     )
   ).rows;
+  const checks = (
+    await c.query<{
+      field: 'neutral_citation' | 'scr_citation' | 'decided_on';
+      catalogue: string;
+      document: string;
+      used: 'catalogue' | 'document';
+    }>(
+      "select field, catalogue, document, used from metadata_checks where source_id = $1 and verdict = 'open' order by field",
+      [id],
+    )
+  ).rows;
   const paragraphs = await judgmentParagraphs(c, id);
   return {
     id: s.id,
@@ -251,6 +262,7 @@ export async function getJudgment(c: pg.PoolClient, id: string): Promise<ReviewJ
             .map((x) => signalText(x, s.same_overlap === null ? null : Number(s.same_overlap))),
         }
       : null,
+    catalogueChecks: checks,
     paragraphs: paragraphs.map((p) => ({
       chunkId: p.chunkId,
       paraNo: p.paraNo,
@@ -284,6 +296,11 @@ export async function approveJudgment(c: pg.PoolClient, id: string): Promise<voi
       'First say whether this is the same case as the one already in the library.',
     );
   await approveSource(c, id, ['judgment'], 'That judgment is not waiting for approval.');
+  // Approving it confirms the citation and date shown, where the catalogue and the document disagreed (step 13).
+  await c.query(
+    "update metadata_checks set verdict = 'confirmed', decided_by = app_user(), decided_at = now() where source_id = $1 and verdict = 'open'",
+    [id],
+  );
 }
 
 /**

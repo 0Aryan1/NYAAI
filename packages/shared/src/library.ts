@@ -218,6 +218,18 @@ export const ReviewJudgment = z.object({
       reasons: z.array(z.string()),
     })
     .nullable(),
+  /**
+   * Where the publisher's catalogue and the document itself print different citations or dates (library plan step
+   * 13), still open: which value the library used. Approving the judgment confirms it.
+   */
+  catalogueChecks: z.array(
+    z.object({
+      field: z.enum(['neutral_citation', 'scr_citation', 'decided_on']),
+      catalogue: z.string(),
+      document: z.string(),
+      used: z.enum(['catalogue', 'document']),
+    }),
+  ),
   paragraphs: z.array(
     z.object({
       chunkId: z.uuid(),

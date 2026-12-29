@@ -166,11 +166,30 @@ const ARGUMENTS =
   /\blearned\s+(?:senior\s+)?(?:counsel|advocate|Attorney[-\s]General|Solicitor[-\s]General)\b.{0,160}\b(?:submit|contend|argu|urg|plead|point)|\bit\s+(?:was|is|has\s+been)\s+(?:urged|contended|argued|submitted)\b|\bon\s+behalf\s+of\s+the\s+(?:appellant|respondent|petitioner)s?\b.{0,80}\b(?:submit|contend|argu|urg)|\b(?:Mr|Mrs|Ms|Shri|Dr)\.?\s+[A-Z][\w.]*(?:\s+[A-Z][\w.]*)?,?.{0,80}\b(?:appeared|argued|contended|submitted|urged|put\s+forward|pressed)\b|\b(?:argument|contention|submission)s?\b.{0,40}\b(?:advanced|put\s+forward|raised|pressed)\b/i;
 const LOWER_COURT =
   /\b(?:the\s+)?(?:High\s+Court|trial\s+(?:court|judge)|Tribunal|Appellate\s+Tribunal|learned\s+(?:trial\s+)?Judge|first\s+appellate\s+court|District\s+Judge|Division\s+Bench)\b.{0,80}\b(?:held|observed|found|came\s+to\s+the\s+conclusion|took\s+the\s+view|decided|dismissed|decreed)\b/i;
-const HOLDING =
-  /\bwe\s+hold\b|\bin\s+view\s+of\s+the\s+(?:above|foregoing)\b|\b(?:appeals?|petitions?|writ\s+petitions?)\s+(?:is|are|stands?)\s+(?:accordingly\s+)?(?:allowed|dismissed|partly\s+allowed|disposed\s+of)\b|\bin\s+the\s+result\b|\bfor\s+these\s+reasons\b|\b(?:appeals?|petitions?|suit|decree|order)\b.{0,40}\baccordingly\b|\baccordingly\b.{0,60}\b(?:allowed|dismissed|set\s+aside|quashed|disposed\s+of|affirmed)\b/i;
+/**
+ * The court's own order on what is before it, in the present tense ("the appeal is dismissed", "the appeals stand
+ * allowed accordingly", "in view of the above, we …"). A past or passive account ("accordingly, the suit was dismissed
+ * by the trial court", "in view of the above, the High Court held") is the history of the case, not a holding.
+ */
+const MATTERS = String.raw`(?<!\b(?:if|unless|when|whether|where|once|case|that)\s+(?:the\s+|an?\s+|this\s+|such\s+)?)\b(?:(?:the|this|these|both\s+the|all\s+the)\s+)?(?:present\s+|instant\s+|connected\s+)?(?:(?:civil|criminal|special\s+leave|writ|transfer|review|curative)\s+)*(?:appeals?|petitions?)\b`;
+const HOLDING = new RegExp(
+  [
+    String.raw`\bwe\s+hold\b`,
+    String.raw`${MATTERS}\s+(?:is|are|stands?|shall\s+stand)\s+(?:accordingly\s+|hereby\s+|therefore\s+)?(?:allowed|dismissed|partly\s+allowed|disposed\s+of|rejected)\b`,
+    String.raw`\bin\s+the\s+result\b`,
+    String.raw`\bfor\s+(?:all\s+)?(?:these|the\s+(?:above|foregoing))\s+reasons\b`,
+    String.raw`\bin\s+view\s+of\s+the\s+(?:above|foregoing)(?:\s+(?:discussion|reasons|analysis|findings))?,?\s+(?:we\b|this\s+Court\s+(?:is|holds|finds)|it\s+is\s+(?:held|clear)|${MATTERS}\s+(?:is|are|stands?|deserves?|must|fails?|succeeds?))`,
+    String.raw`\baccordingly\b,?\s+${MATTERS}\s+(?:is|are|stands?|shall\s+stand)\b`,
+  ].join('|'),
+  'i',
+);
 /** The court speaking in its own voice about its conclusion: decides the role even when counsel is mentioned too. */
-const COURT_CONCLUSION =
-  /\bwe\s+hold\b|\bwe\s+are\s+(?:clearly\s+)?of\s+(?:the\s+)?(?:view|opinion)\b|\bin\s+our\s+(?:view|opinion|judgment)\b|\b(?:the\s+)?(?:appeals?|petitions?|writ\s+petitions?)\s+(?:is|are|stands?)\s+(?:accordingly\s+)?(?:allowed|dismissed|partly\s+allowed)\b|\bthe\s+result\s+is\s+that\b/i;
+const COURT_CONCLUSION_WORDS =
+  /\bwe\s+hold\b|\bwe\s+are\s+(?:clearly\s+)?of\s+(?:the\s+)?(?:view|opinion)\b|\bin\s+our\s+(?:view|opinion|judgment)\b|\bthe\s+result\s+is\s+that\b/i;
+const COURT_CONCLUSION = new RegExp(
+  `${COURT_CONCLUSION_WORDS.source}|${MATTERS}\\s+(?:is|are|stands?)\\s+(?:accordingly\\s+)?(?:allowed|dismissed|partly\\s+allowed)\\b`,
+  'i',
+);
 const ISSUE =
   /\b(?:question|point|issue)s?\s+(?:that|which)?\s*(?:arises?|falls?|requires?|calls?)\s+for\s+(?:our\s+)?(?:consideration|determination|decision)|\bthe\s+(?:only|sole|main|short|real)\s+(?:question|point|issue)\b/i;
 
@@ -208,7 +227,14 @@ export function courtNumbering(blocks: JudgmentBlock[], quotesMarked = false): b
   return accepted > 3 && (accepted >= own * 0.2 || accepted >= 25) && coverage >= 0.8;
 }
 
+/**
+ * The role the rules give a paragraph from its wording, or null for the labeller. Only the court's own words count:
+ * `text` should be the paragraph without its set-off quotations (`ownWords`); words inside double quotation marks
+ * are taken out here too, because a quoted earlier judgment's "we hold" is not this court holding anything.
+ */
 export function ruleRole(text: string): ParaRole | null {
+  text = text.replace(/“[^”]*”|"[^"]*"/g, ' ');
+  if (!/[A-Za-z]{3,}/.test(text)) return null;
   if (COURT_CONCLUSION.test(text)) return 'holding';
   if (ARGUMENTS.test(text)) return 'arguments';
   if (LOWER_COURT.test(text)) return 'lower_court_summary';
@@ -283,6 +309,8 @@ function splitInlineSignatures(blocks: JudgmentBlock[]): WorkingBlock[] {
 
 interface Unit extends WorkingBlock {
   courtNo: string | null;
+  /** The court's own words: the text without the quotations set off in it (indented or in a blockquote). */
+  own: string;
   /** A long paragraph's later part, cut for size: the court number it continues. */
   continuesNo?: string | null;
 }
@@ -292,6 +320,8 @@ interface Unit extends WorkingBlock {
  * a sub-numbered extract) belongs to the paragraph before it. Without it, a quoted block joins the paragraph
  * before it. A block that starts an opinion or the Court's order always starts a new paragraph.
  */
+const ownText = (b: WorkingBlock) => (b.quoted ? '' : b.text);
+
 function mergeContinuations(blocks: WorkingBlock[], courtNumbers: boolean): Unit[] {
   const units: Unit[] = [];
   const numbering = new Numbering();
@@ -302,11 +332,11 @@ function mergeContinuations(blocks: WorkingBlock[], courtNumbers: boolean): Unit
     if (courtNumbers) {
       const accepted = numbering.accept(blocks, i);
       if (accepted) {
-        units.push({ ...b, courtNo: accepted, continuesNo: null });
+        units.push({ ...b, courtNo: accepted, continuesNo: null, own: ownText(b) });
         continue;
       }
       if (b.opinionStart && no) {
-        units.push({ ...b, courtNo: no });
+        units.push({ ...b, courtNo: no, own: ownText(b) });
         numbering.restartAt(Number(no));
         continue;
       }
@@ -321,8 +351,16 @@ function mergeContinuations(blocks: WorkingBlock[], courtNumbers: boolean): Unit
       courtNumbers && prev !== undefined && prev.text.length > MAX_MERGED_CHARS && !b.quoted && !brokenAtPage;
     const continues =
       prev && !b.opinionStart && !b.courtOrder && !tooLong && (courtNumbers ? expected > 1 : b.quoted || brokenAtPage);
-    if (continues) prev.text = `${prev.text}\n${b.text}`;
-    else units.push({ ...b, courtNo: null, continuesNo: tooLong ? (prev.courtNo ?? prev.continuesNo ?? null) : null });
+    if (continues) {
+      prev.text = `${prev.text}\n${b.text}`;
+      if (!b.quoted) prev.own = `${prev.own}\n${b.text}`;
+    } else
+      units.push({
+        ...b,
+        courtNo: null,
+        continuesNo: tooLong ? (prev.courtNo ?? prev.continuesNo ?? null) : null,
+        own: ownText(b),
+      });
   }
   return units;
 }
@@ -428,7 +466,8 @@ export function splitJudgment(input: JudgmentInput): SplitJudgment {
       n++;
       const court = useCourtNumbers ? (b.courtNo ?? undefined) : undefined;
       const paraNo = court ?? (useCourtNumbers && b.continuesNo ? `${b.continuesNo} (cont.)` : String(n));
-      let role = ruleRole(b.text);
+      // Only the court's own words: a quotation's "we hold" is another court's.
+      let role = ruleRole(b.own);
       if (g.courtOrder) role = 'holding';
       if (!role && gi === 0 && firstIssue > 0 && bi < firstIssue) role = 'facts';
       const opinionLabel =
