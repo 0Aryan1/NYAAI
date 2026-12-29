@@ -3,7 +3,8 @@
  * were written by stages 1–4. Idempotent: labels and embeddings already present are kept.
  *
  * - Label: judgment paragraphs the rules left unlabelled go to `labeller.roles` (Haiku, fixed answers); anything
- *   still unclear stays 'unknown'. Without the labeller (no key, or it fails) they are 'unknown', and the source is
+ *   still unclear stays 'unknown'. A paragraph the rules guessed is the holding needs the labeller to agree (two
+ *   keys, `SECOND_KEY`). Without the labeller (no key, or it fails) they are 'unknown', and the source is
  *   still finished; `relabelSource` asks again later.
  * - Embed: Voyage `voyage-law-2` on `header + text`. A section split into children is searched through its
  *   children, so the parent is not embedded (it is still what the writer receives, LLD §7.5).
@@ -30,6 +31,15 @@ import { assignIdentifiers } from './identifiers.ts';
 
 const OFFICIAL = new Set(['india_code', 'egazette', 'court_site', 'admin']);
 export const LABEL_BATCH_CHARS = 24_000;
+
+/**
+ * The labeller's answer ($2) as the label to store, with two keys for the court's own holding (migration 0033): where
+ * the wording rules guessed `holding` (`rule_role`), the paragraph is the holding only if the labeller, not shown that
+ * guess, also calls it the court's own (holding or discussion; its answer is kept); otherwise "not sure". A SQL
+ * expression for an update of `chunks`.
+ */
+export const SECOND_KEY = `case when chunks.rule_role = 'holding' and $2::text not in ('holding', 'discussion')
+  then 'unknown'::para_role else $2::para_role end`;
 const LABEL_PARA_CHARS = 4_000;
 
 export const Labels = z.object({
@@ -215,8 +225,13 @@ async function labelParagraphs(
     );
     const byId = new Map(r.data.labels.map((l) => [l.id, l.role]));
     for (const c of batch) {
-      const role = byId.get(c.id) ?? 'unknown';
-      await deps.library.query('update chunks set para_role = $2 where id = $1', [c.id, role]);
+      const answer = byId.get(c.id) ?? 'unknown';
+      const role = (
+        await deps.library.query<{ para_role: string }>(
+          `update chunks set para_role = ${SECOND_KEY} where id = $1 returning para_role`,
+          [c.id, answer],
+        )
+      ).rows[0]!.para_role;
       c.para_role = role;
       labelled++;
     }

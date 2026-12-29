@@ -159,6 +159,30 @@ describe.skipIf(!dbReady)('the labeller as a batch (integration)', () => {
     );
   });
 
+  it('needs the labeller to agree before a paragraph the rules guessed is the holding (two keys)', async () => {
+    const j = await judgment();
+    const [p1, p2, p3] = paras[j]!;
+    await library.query("update chunks set rule_role = 'holding' where id = any($1::uuid[])", [[p1, p2]]);
+    const f = fakeBatches();
+    const sent = await submitLabelBatch(library, f.gateway, { sourceIds: [j] });
+    f.end();
+    f.answerWith((item) => ({
+      customId: item.customId,
+      kind: 'ok',
+      costMicroUsd: 0,
+      data: {
+        labels: [
+          { id: p1!, role: 'holding' }, // both keys: the holding
+          { id: p2!, role: 'facts' }, // they disagree: not sure
+          { id: p3!, role: 'discussion' }, // no guess from the rules: the labeller's answer
+        ],
+      },
+    }));
+    const done = (await collectBatches(library, f.gateway, async () => {})).find((r) => r.batchId === sent.batchId);
+    expect(done).toMatchObject({ state: 'applied', placed: 2, stillUnsure: 1 });
+    expect(await roles(j)).toEqual(['holding', 'unknown', 'discussion']);
+  });
+
   it('records a failed request and leaves its paragraphs unsure, free to be sent again', async () => {
     const b = await judgment();
     const f = fakeBatches();

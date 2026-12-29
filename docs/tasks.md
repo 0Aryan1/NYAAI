@@ -273,7 +273,8 @@ Agreed order. After every step the updated plan is shown to the owner.
 - [x] 12. Status, retry, cost and quality tracking for every load (2026-12-29: migration 0031 `ingest_run_items`; every CLI load and worker library job is a run with each item's result, works, cost and error; five failures in a row stop a run; `pnpm library runs [--run <id>] [--retry <id>]`; a quality summary per run for step 15; 7 new tests)
 - [x] 13. Stage 2: the eSCR adapter (2026-12-30: migration 0032 `metadata_checks`; `pnpm library escr --year <yyyy>` reads each PDF's first page and checks its citation and date against the catalogue; a disagreement is kept for the editor and holds the judgment back until she approves it; free by default (stops before labelling and embedding); `finish --no-label`; 11 new tests)
 - [x] Before 14: the free paragraph rules made safer (2026-12-30: quotations and the history of the case are never a holding; `pnpm library label-eval --rules`, free: 25 of 27 as the editor, 0 dangerous; 2 new tests)
-- [ ] (Owner) Decide about the 148 stored labels the old rules made in 42 judgments (90 "holding"): reset to "not sure" for the batch labeller, or leave
+- [x] Two keys for "the court's own holding" (2026-12-30: migration 0033 `chunks.rule_role`; the rules' holding needs the labeller to agree; the 573 holdings in unchecked judgments set to "not sure" for a second key; 2 new tests)
+- [ ] Ask the labeller again for the second key: `pnpm library relabel --all --batch`, then `pnpm library batches` (1,387 paragraphs, about US$0.06; needs the owner's go-ahead)
 - [ ] 14. Load one recent year of eSCR (782 judgments in 2024; 29 catalogue disagreements will wait for the editor) (needs credits)
 - [ ] 15. Measure cost, time, size and label quality; report in a table
 - [ ] 16. (Owner) Decide whether to go ahead

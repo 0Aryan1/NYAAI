@@ -38,12 +38,14 @@ describe('Satyabrata Ghose v. Mugneeram Bangur (1953): single opinion, old repor
     expect(paras.some((c) => /CIVIL APPELLATE JURISDICTION|for the appellant\./.test(c.text))).toBe(false);
   });
 
-  it('labels "We hold" as holding, and a paragraph that answers counsel and then decides as holding too', () => {
+  it('guesses "We hold" is the holding, and a paragraph that answers counsel and then decides too', () => {
     const held = paras.find((c) => c.text.startsWith('We hold, therefore, that the doctrine of frustration'));
-    expect(held?.role).toBe('holding');
+    // Two keys: the rules' "holding" is a guess; the stored label waits for the labeller to agree.
+    expect(held).toMatchObject({ ruleRole: 'holding', role: null });
     // Opens with Mr. Gupta's argument, ends "In our opinion … not been frustrated at all. The result is that the appeal is allowed".
-    expect(paras.find((c) => /^Mr\. Gupta, who appeared for the respondent/.test(c.text))?.role).toBe('holding');
-    expect(paras.find((c) => /^The facts giving rise to this appeal/.test(c.text))?.role).not.toBe('holding');
+    expect(paras.find((c) => /^Mr\. Gupta, who appeared for the respondent/.test(c.text))?.ruleRole).toBe('holding');
+    expect(paras.find((c) => /^The facts giving rise to this appeal/.test(c.text))?.ruleRole).not.toBe('holding');
+    expect(paras.some((c) => c.role === 'holding')).toBe(false);
   });
 });
 
@@ -62,7 +64,7 @@ describe('Kharak Singh v. State of U.P. (1962): majority, dissent and the Court�
     expect(dissent[0]!.header).toMatch(/› dissent \(Subba Rao\) › para \d+ \(p\. 351\)$/);
     expect(dissent.length).toBeGreaterThan(5);
     const order = r.chunks.at(-1)!;
-    expect(order).toMatchObject({ opinion: 'majority', role: 'holding' });
+    expect(order).toMatchObject({ opinion: 'majority', ruleRole: 'holding', role: null });
     expect(order.text).toMatch(/In accordance with the opinion of the majority/);
   });
 });
@@ -84,7 +86,7 @@ describe('Energy Watchdog v. CERC (2017): court numbering', () => {
 
   it('leaves out the judges’ signature lines', () => {
     expect(r.chunks.at(-1)!.text).toBe('55. All the appeals are disposed of accordingly.');
-    expect(r.chunks.at(-1)!.role).toBe('holding');
+    expect(r.chunks.at(-1)!.ruleRole).toBe('holding');
   });
 });
 
@@ -148,7 +150,7 @@ describe('rules', () => {
         { text: '4. The appeal is dismissed.', page: 1, quoted: false },
       ],
     });
-    const role = (no: string) => r.chunks.find((c) => c.paraNo === no)?.role;
+    const role = (no: string) => r.chunks.find((c) => c.paraNo === no)?.ruleRole;
     expect(r.chunks.find((c) => c.paraNo === '1')?.text).toContain('We hold');
     expect(role('1')).toBeNull();
     expect(role('4')).toBe('holding');

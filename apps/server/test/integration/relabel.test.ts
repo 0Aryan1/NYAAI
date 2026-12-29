@@ -114,6 +114,38 @@ describe.skipIf(!up)('relabelSource (integration)', () => {
     expect(src.rows[0]!.status).toBe('live');
   });
 
+  it('needs the labeller to agree before a paragraph the rules guessed is the holding (two keys)', async () => {
+    const two = randomUUID();
+    const globalId = await sharedLibraryId(owner);
+    try {
+      await owner.query(
+        `insert into sources (id, college_id, visibility, type, origin, title, court, court_level, decided_on, content_hash, status)
+         values ($1, $2, 'shared', 'judgment', 'indian_kanoon', $3, 'Supreme Court of India', 'supreme_court', '1978-01-25', $4, 'live')`,
+        [two, globalId, `Two Keys v. Union ${tag}`, `rl-two-${two}`],
+      );
+      // The stand-in labeller says "holding" only where the text says "held".
+      for (const [i, text, rule] of [
+        [1, 'We held that the order is void.', 'holding'],
+        [2, 'We hold, accordingly, that the clause stands.', 'holding'],
+        [3, 'It was held below that the suit failed.', null],
+      ] as const)
+        await owner.query(
+          `insert into chunks (college_id, visibility, source_id, source_type, status, seq, kind, para_no, para_no_source,
+                               opinion, para_role, rule_role, court, court_level, decided_on, header, text, content_hash)
+           values ($1, 'shared', $2, 'judgment', 'live', $3, 'paragraph', $7, 'court', 'majority', 'unknown', $4,
+                   'Supreme Court of India', 'supreme_court', '1978-01-25', 'Two Keys', $5, $6)`,
+          [globalId, two, i, rule, text, `rl-two-${two}-${i}`, String(i)],
+        );
+      const r = await relabelSource(two, { library, gateway: standInLabeller([]), usage: noUsage });
+      // 1: both keys say holding. 2: the rules guessed holding, the labeller was not sure: not sure.
+      // 3: no guess from the rules: the labeller's answer stands alone.
+      expect(r).toEqual({ kind: 'relabelled', asked: 3, placed: 2 });
+      expect((await roles(two)).map((c) => c.para_role)).toEqual(['holding', 'unknown', 'holding']);
+    } finally {
+      await owner.query('delete from sources where id = $1', [two]);
+    }
+  });
+
   it('leaves a judgment alone once the editor has checked its labels', async () => {
     const asked: string[] = [];
     const r = await relabelSource(checked, { library, gateway: standInLabeller(asked), usage: noUsage });

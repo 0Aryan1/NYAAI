@@ -1,5 +1,5 @@
 import { relations } from "drizzle-orm/relations";
-import { colleges, metadataChecks, sources, ingestRuns, users, inviteAllowlist, consents, templates, courses, lectures, slides, slideVersions, researchRuns, researchQuestions, evidenceItems, citations, legalConcepts, conceptLinks, lectureInputs, coverageItems, courseUnits, caseTreatments, uploads, teacherProfiles, libraryGaps, sourceCopies, chunks, sourceIdentifiers, sourceLinks, duplicatePairs, aiBatches, lawMappings, lawMappingItems, libraryGapAskers, aiBatchItems, ingestRunItems } from "./schema";
+import { colleges, metadataChecks, sources, ingestRuns, users, inviteAllowlist, consents, templates, courses, lectures, slides, slideVersions, researchRuns, researchQuestions, evidenceItems, citations, legalConcepts, conceptLinks, lectureInputs, coverageItems, courseUnits, caseTreatments, uploads, teacherProfiles, libraryGaps, chunks, sourceCopies, sourceIdentifiers, sourceLinks, duplicatePairs, aiBatches, lawMappings, lawMappingItems, libraryGapAskers, aiBatchItems, ingestRunItems } from "./schema";
 
 export const metadataChecksRelations = relations(metadataChecks, ({one}) => ({
 	college: one(colleges, {
@@ -54,13 +54,13 @@ export const sourcesRelations = relations(sources, ({one, many}) => ({
 	caseTreatments_citingSourceId: many(caseTreatments, {
 		relationName: "caseTreatments_citingSourceId_sources_id"
 	}),
-	sourceCopies: many(sourceCopies),
 	chunks_sourceId: many(chunks, {
 		relationName: "chunks_sourceId_sources_id"
 	}),
 	chunks_changedBy: many(chunks, {
 		relationName: "chunks_changedBy_sources_id"
 	}),
+	sourceCopies: many(sourceCopies),
 	sourceIdentifiers: many(sourceIdentifiers),
 	sourceLinks_fromSource: many(sourceLinks, {
 		relationName: "sourceLinks_fromSource_sources_id"
@@ -315,17 +315,6 @@ export const libraryGapsRelations = relations(libraryGaps, ({one, many}) => ({
 	libraryGapAskers: many(libraryGapAskers),
 }));
 
-export const sourceCopiesRelations = relations(sourceCopies, ({one}) => ({
-	source: one(sources, {
-		fields: [sourceCopies.sourceId],
-		references: [sources.id]
-	}),
-	ingestRun: one(ingestRuns, {
-		fields: [sourceCopies.loadRunId],
-		references: [ingestRuns.id]
-	}),
-}));
-
 export const chunksRelations = relations(chunks, ({one, many}) => ({
 	source_sourceId: one(sources, {
 		fields: [chunks.sourceId],
@@ -346,6 +335,17 @@ export const chunksRelations = relations(chunks, ({one, many}) => ({
 		relationName: "chunks_changedBy_sources_id"
 	}),
 	sourceLinks: many(sourceLinks),
+}));
+
+export const sourceCopiesRelations = relations(sourceCopies, ({one}) => ({
+	source: one(sources, {
+		fields: [sourceCopies.sourceId],
+		references: [sources.id]
+	}),
+	ingestRun: one(ingestRuns, {
+		fields: [sourceCopies.loadRunId],
+		references: [ingestRuns.id]
+	}),
 }));
 
 export const sourceIdentifiersRelations = relations(sourceIdentifiers, ({one}) => ({

@@ -132,16 +132,21 @@ export async function collectBatches(db: Db, gateway: BatchGateway, usage: Usage
       }
       // Only the paragraphs this request asked about, still 'unknown', in a judgment the editor has not checked.
       const answers = r.data.labels.filter((l) => mine.has(l.id) && l.role !== 'unknown');
+      let placedHere = 0;
       if (answers.length) {
         const u = await db.query(
+          // Two keys (migration 0033): a paragraph the rules guessed is the holding needs the labeller to agree;
+          // if it does not, the paragraph stays "not sure" (not counted as placed).
           `update chunks c set para_role = v.role::para_role
              from unnest($1::uuid[], $2::text[]) as v(id, role), sources s
-            where c.id = v.id and s.id = c.source_id and c.para_role = 'unknown' and not s.roles_sampled`,
+            where c.id = v.id and s.id = c.source_id and c.para_role = 'unknown' and not s.roles_sampled
+              and (c.rule_role is distinct from 'holding' or v.role in ('holding', 'discussion'))`,
           [answers.map((a) => a.id), answers.map((a) => a.role)],
         );
-        placed += u.rowCount ?? 0;
+        placedHere = u.rowCount ?? 0;
       }
-      unsure += mine.size - answers.length;
+      placed += placedHere;
+      unsure += mine.size - placedHere;
       await db.query("update ai_batch_items set status = 'applied' where batch_id = $1 and custom_id = $2", [
         b.id,
         r.customId,

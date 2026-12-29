@@ -310,6 +310,7 @@ async function writeChunks(
       decidedOn,
       c.text,
       sha256(`${c.header}\n${c.text}`),
+      c.ruleRole,
     ];
     if (m.id && prior) {
       used.add(m.id);
@@ -318,6 +319,7 @@ async function writeChunks(
       await client.query(
         `update chunks set seq = $2, kind = $3, header = $4, para_no = $5, para_no_source = $6, page_no = $7, opinion = $8, judge = $9,
                 para_role = $10, court = $11, court_level = $12, decided_on = $13, text = $14, content_hash = $15, status = 'processing',
+                rule_role = $16,
                 embedding = case when text = $14 and header is not distinct from $4 then embedding end,
                 embed_model = case when text = $14 and header is not distinct from $4 then embed_model end
           where id = $1`,
@@ -326,8 +328,8 @@ async function writeChunks(
     } else {
       await client.query(
         `insert into chunks (college_id, owner_id, visibility, source_id, seq, kind, header, para_no, para_no_source, page_no,
-                             opinion, judge, para_role, court, court_level, decided_on, source_type, text, content_hash, status)
-         values (global_college(), null, 'shared', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'judgment', $14, $15, 'processing')`,
+                             opinion, judge, para_role, court, court_level, decided_on, source_type, text, content_hash, status, rule_role)
+         values (global_college(), null, 'shared', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'judgment', $14, $15, 'processing', $16)`,
         [sourceId, ...values],
       );
     }

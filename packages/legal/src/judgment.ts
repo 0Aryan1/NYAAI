@@ -61,8 +61,13 @@ export interface JudgmentChunk {
   opinion: OpinionType | null;
   opinionIndex: number | null;
   judge: string | null;
-  /** Rule result; null = the rules could not decide (send to the labeller). */
+  /**
+   * The label to store; null = for the labeller. Never 'holding' from the rules alone (two keys, migration 0033):
+   * a paragraph the rules call the holding waits for the labeller to agree.
+   */
   role: ParaRole | null;
+  /** What the wording rules said (stored as `rule_role`); null = nothing. */
+  ruleRole: ParaRole | null;
   header: string;
   text: string;
 }
@@ -450,6 +455,7 @@ export function splitJudgment(input: JudgmentInput): SplitJudgment {
       opinionIndex: null,
       judge: null,
       role: 'headnote',
+      ruleRole: null,
       header: `${base} › Headnote (reporter's summary)`,
       text: input.headnote,
     });
@@ -467,9 +473,11 @@ export function splitJudgment(input: JudgmentInput): SplitJudgment {
       const court = useCourtNumbers ? (b.courtNo ?? undefined) : undefined;
       const paraNo = court ?? (useCourtNumbers && b.continuesNo ? `${b.continuesNo} (cont.)` : String(n));
       // Only the court's own words: a quotation's "we hold" is another court's.
-      let role = ruleRole(b.own);
-      if (g.courtOrder) role = 'holding';
-      if (!role && gi === 0 && firstIssue > 0 && bi < firstIssue) role = 'facts';
+      let rule = ruleRole(b.own);
+      if (g.courtOrder) rule = 'holding';
+      if (!rule && gi === 0 && firstIssue > 0 && bi < firstIssue) rule = 'facts';
+      // Two keys for the dangerous label: the rules' "holding" is only a guess until the labeller agrees.
+      const role = rule === 'holding' ? null : rule;
       const opinionLabel =
         op.type === 'majority'
           ? ''
@@ -484,6 +492,7 @@ export function splitJudgment(input: JudgmentInput): SplitJudgment {
         opinionIndex: op.index,
         judge: op.judge,
         role,
+        ruleRole: rule,
         header: `${base}${opinionLabel} › ${useCourtNumbers && court ? `para ${paraNo}` : `para ${paraNo}${b.page ? ` (p. ${b.page})` : ''}`}`,
         text: b.text,
       });

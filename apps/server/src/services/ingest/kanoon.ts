@@ -179,8 +179,8 @@ export async function ingestKanoonJudgment(
       const header = c.header.replace(/^.*? › /, `${base} › `).replace(/^[^›]*\(\d{4}\)$/, base);
       await client.query(
         `insert into chunks (college_id, owner_id, visibility, source_id, seq, kind, header, para_no, para_no_source, page_no,
-                             opinion, judge, para_role, court, court_level, decided_on, source_type, text, content_hash, status)
-         values (global_college(), null, 'shared', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'judgment', $14, $15, 'processing')`,
+                             opinion, judge, para_role, court, court_level, decided_on, source_type, text, content_hash, status, rule_role)
+         values (global_college(), null, 'shared', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'judgment', $14, $15, 'processing', $16)`,
         [
           sourceId,
           c.seq,
@@ -197,6 +197,7 @@ export async function ingestKanoonJudgment(
           input.decidedOn,
           c.text,
           sha256(`${header}\n${c.text}`),
+          c.ruleRole,
         ],
       );
     }
