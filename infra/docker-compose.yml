@@ -3,6 +3,20 @@ name: nyaai
 services:
   postgres:
     image: pgvector/pgvector:pg17
+    # Memory sized for the library (decision 2026-12-30, docs/memory.md): the meaning-search catalogue should stay in
+    # shared_buffers; building it uses maintenance_work_mem as shared memory, so /dev/shm (Docker's default is 64 MB)
+    # must be larger than that. Fits Docker Desktop's ~3.8 GB.
+    shm_size: 1g
+    command:
+      - postgres
+      - -c
+      - shared_buffers=1GB
+      - -c
+      - effective_cache_size=3GB
+      - -c
+      - maintenance_work_mem=512MB
+      - -c
+      - work_mem=16MB
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres_dev

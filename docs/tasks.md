@@ -284,7 +284,9 @@ Agreed order. After every step the updated plan is shown to the owner.
 - [ ] (Library editor) Check the labels of a sample of 2024 judgments (about 10), to measure label accuracy on new material
 - [x] Watch `research.test.ts` ("the run plans, gathers, writes …"): failed once in a full run on 2026-12-30 (13 s, the first full run with the 2024 library), then passed 3 times alone and in the next full run; the error was not captured (2026-12-30: the cause was the shared dev library answering too; the test now checks only lines resting on its own sources)
 - [x] 16. (Owner) Decide whether to go ahead (2026-12-30: yes, re-planned: the goal is research on any topic in Constitutional Law, so which cases matter is worked out from citations, not a syllabus or a list; loading every digital year is part of that method, so option C in effect)
+- [x] Before 17: the meaning-search catalogue at half precision, fingerprints kept full (2026-12-30: migration 0036; 317 MB → 105 MB, recall measured against the exact answer as good as before; `pnpm library vector-eval`; local Postgres memory tuned; 2 new tests)
 - [ ] 17. Load every digital year of eSCR, 2018–2026 (about 6,200 judgments beyond 2024; about US$12, 3–4 hours at 8 at a time): the base the citation map is built from
+- [ ] After 17: run `pnpm library vector-eval` again (the catalogue at about 275,000 paragraphs)
 - [ ] 18. Citation map: who cites whom (the reports' front matter first, then citations in the text) and which Article each judgment applies
 - [ ] 19. Follow the citations back: load the most-cited older judgments (scans: Indian Kanoon's text in use, the official scan kept beside it as a check), repeat until new loads find few new cited cases
 - [ ] 20. Overruled / followed / distinguished status of each cited case, expert-confirmed (never present overruled law as current)

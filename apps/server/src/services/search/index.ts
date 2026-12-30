@@ -134,6 +134,15 @@ interface Row {
 const Expanded = z.object({ query: z.string().min(1).max(600) });
 
 /**
+ * Meaning distance as the catalogue is built (migration 0036): both sides rounded to half precision. A search must
+ * order by exactly this expression, or Postgres reads every paragraph instead of using the catalogue. The column
+ * keeps the full numbers (the exact answer `pnpm library vector-eval` scores the catalogue against).
+ */
+export const halfDistance = (query: string, column = 'c.embedding') =>
+  `(${column})::halfvec(1024) <=> (${query})::halfvec(1024)`;
+const HALF_DISTANCE = halfDistance('$7::vector');
+
+/**
  * The filters every candidate query shares (LLD §7.3). $1 jurisdictions, $2 as-on date, $3 historical, $4 court
  * levels, $5 acts, $6 private sources allowed. Row security lets a teacher read all her own notes; a search reads only
  * the notes the caller names (those attached to the lecture), so an old note never slips into a new lecture.
@@ -233,9 +242,9 @@ export async function search(db: pg.PoolClient, req: SearchRequest, deps: Search
   const vector = (
     await db.query<{ id: string }>(
       `with vec as materialized (
-         select c.id, c.embedding <=> $7::vector as dist from chunks c
+         select c.id, ${HALF_DISTANCE} as dist from chunks c
           where c.embedding is not null and ${FILTERS}
-          order by c.embedding <=> $7::vector limit 50)
+          order by ${HALF_DISTANCE} limit 50)
        select id from vec order by dist + 0`,
       [...params, toVector(qv!)],
     )

@@ -70,6 +70,13 @@
  *                                             checked, free; a judgment with more than one judge stays pending (no
  *                                             paragraph counts as the majority) until --ask has the labeller read
  *                                             it too (one Claude call each, about US$0.0006). --again: all judgments
+ *   pnpm library vector-eval [--sample 300] [--no-questions]
+ *                                             how well the meaning-search catalogue (half precision, migration 0036)
+ *                                             finds the true nearest paragraphs, worked out exactly from the full
+ *                                             fingerprints: paragraphs of the library as questions (free) and the
+ *                                             retrieval eval sets' questions (a few thousand Voyage tokens; left out
+ *                                             with --no-questions). Run after every large load; exits 2 if the real
+ *                                             questions' top 10 falls below 95%. Changes nothing
  *   pnpm library runs [--run <id>] [--limit 20]
  *                                             the logbook of loads (step 12): each run's adapter, status, items done,
  *                                             skipped, failed and not tried, cost, time and what it wrote; --run lists
@@ -105,6 +112,7 @@ import { findDuplicates, recordDuplicates } from '../src/services/ingest/duplica
 import { assignIdentifiers } from '../src/services/ingest/identifiers.ts';
 import { collectBatches } from '../src/services/ingest/batch-label.ts';
 import { scoreLabeller, scoreRules } from '../src/services/ingest/label-eval.ts';
+import { vectorEval } from '../src/services/search/vector-eval.ts';
 import type { IndiaCodeAct } from '../src/services/india-code/index.ts';
 import { createGapLookup, searchWithLookup, type TenantRunner } from '../src/services/lookup/index.ts';
 import {
@@ -148,6 +156,8 @@ const { values } = parseArgs({
     year: { type: 'string' },
     finish: { type: 'boolean' },
     'no-label': { type: 'boolean' },
+    'no-questions': { type: 'boolean' },
+    sample: { type: 'string' },
   },
 });
 
@@ -255,6 +265,38 @@ try {
     const sourceIds = values.all ? null : (values.source ?? []);
     const again = !!values.again;
     await runCli('relabel_batch', [{ key: 'batch', input: { sourceIds, again } }], { all: !!values.all, again });
+  } else if (command === 'vector-eval') {
+    // The eval sets' questions (retrieval items and red-team checks), the same ones `pnpm eval:retrieval` asks.
+    const questions: string[] = [];
+    const root = path.resolve(import.meta.dirname, '../../..');
+    if (!values['no-questions'])
+      for (const f of fs.readdirSync(path.resolve(root, 'eval/sets')).filter((x) => /^retrieval.*\.json$/.test(x))) {
+        const set = JSON.parse(fs.readFileSync(path.resolve(root, 'eval/sets', f), 'utf8')) as {
+          items?: { question: string }[];
+          redteam?: { question: string }[];
+        };
+        questions.push(...[...(set.items ?? []), ...(set.redteam ?? [])].map((i) => i.question));
+      }
+    const r = await vectorEval(library, {
+      paragraphs: Math.max(1, Number(values.sample ?? 300) || 300),
+      questions,
+      voyage: questions.length ? deps.voyage : null,
+    });
+    const pct = (x: number) => `${(x * 100).toFixed(1)}%`;
+    console.log(
+      `${r.paragraphs} paragraphs; catalogue (half precision) ${(r.catalogueBytes / 1024 / 1024).toFixed(0)} MB`,
+    );
+    for (const row of r.rows)
+      console.log(
+        `  ${String(row.questions).padStart(4)} ${row.kind}s: true top 50 found ${pct(row.recall50)}, top 10 ${pct(row.recall10)}; ${row.catalogueMs.toFixed(1)} ms a search (checking every paragraph: ${row.exactMs.toFixed(0)} ms)`,
+      );
+    const real = r.rows.find((x) => x.kind === 'question');
+    if (real && real.recall10 < 0.95) {
+      console.log(
+        'The catalogue misses more than 1 in 20 of the true top 10 for real questions: see docs/memory.md (0036).',
+      );
+      process.exitCode = 2;
+    }
   } else if (command === 'label-eval' && values.rules) {
     // The free wording rules against the same answer key (no AI; nothing changes).
     const r = await scoreRules(library, { exclude: values.exclude });
@@ -795,7 +837,7 @@ try {
     }
   } else {
     console.error(
-      'Usage: pnpm library finish (--all | --source <id>) | relabel (--all | --source <id>) [--batch [--again]] | batches | label-eval [--rules] [--exclude <id>] | kanoon --tid <n> | gaps [--state …] | lookup (--question "…" [--as <email>] | --gap <id>) | pack --file <pack.json> [--only acts|cases] [--dry] | official [--source <id>] [--dry] | terms [--grant <key> --credit "…" --ref "…"] | identifiers [--source <id>] [--acts] [--dry] | duplicates [--source <id>] [--dry] | runs [--run <id>] [--retry <id>] | escr --year <yyyy> [--limit n] [--finish] [--dry] | opinions [--source <id>] [--again] [--ask]',
+      'Usage: pnpm library finish (--all | --source <id>) | relabel (--all | --source <id>) [--batch [--again]] | batches | label-eval [--rules] [--exclude <id>] | kanoon --tid <n> | gaps [--state …] | lookup (--question "…" [--as <email>] | --gap <id>) | pack --file <pack.json> [--only acts|cases] [--dry] | official [--source <id>] [--dry] | terms [--grant <key> --credit "…" --ref "…"] | identifiers [--source <id>] [--acts] [--dry] | duplicates [--source <id>] [--dry] | runs [--run <id>] [--retry <id>] | escr --year <yyyy> [--limit n] [--finish] [--dry] | opinions [--source <id>] [--again] [--ask] | vector-eval [--sample n] [--no-questions]',
     );
     process.exitCode = 1;
   }
