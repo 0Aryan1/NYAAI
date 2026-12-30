@@ -41,6 +41,7 @@ import {
 import type { Kanoon } from '../src/services/kanoon/index.ts';
 import type { Escr } from '../src/services/escr/index.ts';
 import type { Storage } from '../src/services/storage/index.ts';
+import type { TokenAllowance } from '../src/services/voyage/index.ts';
 import type { ItemContext, ItemHandler, ItemResult } from '../src/services/ingest/runs.ts';
 import { pdfIsScanned, pdfLines } from '../src/services/ingest/extract.ts';
 import { loadJudgmentPdf, type JudgmentPdfResult } from '../src/services/ingest/judgment-pdf.ts';
@@ -128,7 +129,14 @@ export const runVersions = (config: Config) => ({
 export function loadAdapters(
   config: Config,
   /** `storage` and `escr` stand in for the real ones in tests. */
-  base: { library: pg.Pool; progress?: (s: string) => void; storage?: Storage; escr?: Escr },
+  base: {
+    library: pg.Pool;
+    progress?: (s: string) => void;
+    storage?: Storage;
+    escr?: Escr;
+    /** Shared by every item's Voyage client: the run stops when it is spent (`--max-voyage-tokens`). */
+    voyageAllowance?: TokenAllowance;
+  },
   opts: { dry?: boolean } = {},
 ): Record<string, Adapter> {
   const { library } = base;
@@ -139,7 +147,7 @@ export function loadAdapters(
   /** What finishing a source needs, with this item's usage sink. */
   const depsFor = (usage: UsageSink) => ({
     library,
-    voyage: voyageFrom(config, usage),
+    voyage: voyageFrom(config, usage, { allowance: base.voyageAllowance }),
     gateway,
     usage,
     embedModel: config.VOYAGE_EMBED_MODEL,

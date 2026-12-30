@@ -64,6 +64,18 @@ export interface RunOptions {
    * faster side by side; the database pool must have at least this many connections plus one.
    */
   parallel?: number;
+  /**
+   * Spending limits for this run, checked before each item starts: once one is reached no new item is started and
+   * the rest stay pending for a retry (items already running finish, so a run can pass a limit by a few items).
+   * `usd`: the run's own cost; `tokens`: input tokens by provider ('voyage') or provider and model
+   * ('voyage:voyage-law-2'). A free allowance on an outside account, or a budget the owner set, is kept this way.
+   */
+  limits?: RunLimits;
+}
+
+export interface RunLimits {
+  usd?: number;
+  tokens?: Record<string, number>;
 }
 
 export type RunStatus = 'running' | 'done' | 'partial' | 'failed' | 'stopped';
@@ -191,6 +203,21 @@ async function processRun<I>(db: Db, runId: string, handler: ItemHandler<I>, opt
   // Failures in a row with the same error code (an object, so the checks after try/catch see its updates).
   const streak = { code: '', n: 0 };
   let note: string | null = null;
+  let stopped = false;
+  // What this run has spent, for its limits.
+  const spent = { micro: 0, tokens: new Map<string, number>() };
+  const limitReached = (): string | null => {
+    const l = opts.limits;
+    if (!l) return null;
+    if (l.usd !== undefined && spent.micro >= l.usd * 1e6)
+      return `Stopped at its spending limit (US$${l.usd}; spent US$${(spent.micro / 1e6).toFixed(4)}); the rest were not tried. Retry the run to go on.`;
+    for (const [key, max] of Object.entries(l.tokens ?? {})) {
+      const used = spent.tokens.get(key) ?? 0;
+      if (used >= max)
+        return `Stopped at its ${key} token limit (${max.toLocaleString('en')}; used ${used.toLocaleString('en')}); the rest were not tried. Retry the run to go on.`;
+    }
+    return null;
+  };
 
   const one = async (item: { key: string; input: I }) => {
     const itemStarted = new Date();
@@ -201,6 +228,10 @@ async function processRun<I>(db: Db, runId: string, handler: ItemHandler<I>, opt
     ]);
     const usage: UsageSink = async (u) => {
       await opts.usage(u);
+      spent.micro += u.costMicroUsd;
+      if (u.inputTokens)
+        for (const key of [u.provider, `${u.provider}:${u.model}`])
+          spent.tokens.set(key, (spent.tokens.get(key) ?? 0) + u.inputTokens);
       const cost = Math.ceil(u.costMicroUsd);
       await db.query(
         'update ingest_run_items set cost_micro_usd = cost_micro_usd + $3 where run_id = $1 and key = $2',
@@ -224,6 +255,20 @@ async function processRun<I>(db: Db, runId: string, handler: ItemHandler<I>, opt
       streak.n = 0;
     } catch (err) {
       const code = errorCode(err);
+      if (code === 'LIMIT_REACHED') {
+        // An allowance shared by the items (Voyage tokens) is spent: this item was not wrong, it waits for a retry
+        // with a new allowance, and no new item starts.
+        await db.query(
+          "update ingest_run_items set status = 'pending', started_at = null where run_id = $1 and key = $2",
+          [runId, item.key],
+        );
+        if (!stopped) {
+          stopped = true;
+          note = `${message(err)} The rest were not tried. Retry the run to go on.`;
+          opts.log?.(`  ${note}`);
+        }
+        return;
+      }
       await db.query(
         `update ingest_run_items set status = 'failed', error_code = $3, error = $4, finished_at = now()
           where run_id = $1 and key = $2`,
@@ -239,9 +284,15 @@ async function processRun<I>(db: Db, runId: string, handler: ItemHandler<I>, opt
   // Items are taken in order by `parallel` workers (1: one at a time). Each item is still its own row, cost and
   // result; "in a row" counts failures as they finish, and once the run stops no new item is started.
   let next = 0;
-  let stopped = false;
   const worker = async () => {
     while (!stopped && next < items.length) {
+      const reached = limitReached();
+      if (reached) {
+        stopped = true;
+        note = reached;
+        opts.log?.(`  ${note}`);
+        break;
+      }
       await one(items[next++]!);
       if (!stopped && stopAfter > 0 && streak.n >= stopAfter) {
         stopped = true;

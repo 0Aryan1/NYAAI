@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { courtNumbering, ruleRole, splitJudgment, type JudgmentInput } from './judgment.ts';
-import { kanoonToJudgment, parseKanoonTitle } from './kanoon.ts';
+import { kanoonToJudgment, parseKanoonTitle, stripTags, withoutControlChars } from './kanoon.ts';
 
 const load = (name: string): JudgmentInput =>
   JSON.parse(readFileSync(new URL(`../test/fixtures/judgments/${name}`, import.meta.url), 'utf8')) as JudgmentInput;
@@ -372,5 +372,16 @@ describe('sub-paragraph numbering (e-SCR, PASL Wind 2021)', () => {
       ]),
     );
     expect(split.opinions[0]!.judge).toBe('DR. DHANANJAYA Y CHANDRACHUD');
+  });
+});
+
+describe('withoutControlChars', () => {
+  it('drops NUL and other invisible control characters, keeping tabs and line breaks', () => {
+    expect(withoutControlChars('Art\u0000icle 21\u0007 of the\tConstitution\r\n')).toBe(
+      'Article 21 of the\tConstitution\r\n',
+    );
+  });
+  it('is applied to HTML text, where a NUL can come as an entity', () => {
+    expect(stripTags('<p>Section&#0; 7&#x1;</p>')).toBe('Section 7');
   });
 });

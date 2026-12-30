@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { getDocumentProxy } from 'unpdf';
 import { JSDOM } from 'jsdom';
 import { Readability } from '@mozilla/readability';
-import type { Page, PdfLine, PdfLines } from '@nyaai/legal';
+import { withoutControlChars, type Page, type PdfLine, type PdfLines } from '@nyaai/legal';
 
 const MAX_BYTES = 50 * 1024 * 1024;
 
@@ -87,6 +87,7 @@ async function pdfPages(bytes: Uint8Array): Promise<Page[]> {
     let lastSize = 0;
     for (const raw of content.items as TextItem[]) {
       if (typeof raw.str !== 'string') continue;
+      raw.str = withoutControlChars(raw.str);
       const y = raw.transform?.[5] ?? null;
       const size = Math.abs(raw.transform?.[3] ?? 0) || lastSize;
       const threshold = Math.max(3, 0.7 * Math.max(size, lastSize));
@@ -146,6 +147,7 @@ export async function pdfLines(bytes: Uint8Array): Promise<PdfLines> {
     };
     for (const raw of content.items as TextItem[]) {
       if (typeof raw.str !== 'string') continue;
+      raw.str = withoutControlChars(raw.str);
       const y = raw.transform?.[5] ?? 0;
       const x = raw.transform?.[4] ?? 0;
       const size = Math.round((Math.abs(raw.transform?.[3] ?? 0) || lastSize) * 10) / 10;

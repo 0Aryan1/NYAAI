@@ -17,7 +17,13 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type pg from 'pg';
 import { z } from 'zod';
-import { checkOpinionReading, compareReadings, opinionParts, type OpinionReading } from '@nyaai/legal';
+import {
+  checkOpinionReading,
+  compareReadings,
+  opinionParts,
+  type OpinionPart,
+  type OpinionReading,
+} from '@nyaai/legal';
 import { PROMPTS, fence } from '@nyaai/prompts';
 import type { Gateway } from '../llm-gateway/index.ts';
 import type { UsageSink } from '../usage/index.ts';
@@ -77,13 +83,20 @@ export function opinionsTask(
   ].join('\n');
 }
 
-export async function checkOpinions(
-  sourceId: string,
-  deps: { library: Db; gateway: Gateway | null; usage: UsageSink },
-): Promise<OpinionCheckResult> {
-  const { library } = deps;
+/**
+ * What a judgment's opinion check needs, before anyone is asked. Decided at once (and recorded) when the editor
+ * checked it, a self-check fails, one judge wrote one opinion, or a second reading of the same text by this prompt
+ * version is kept; otherwise the question for the second reader (`ask`), which the caller sends online or in a batch
+ * and gives back to `applySecondReading`. Both ways follow the same rules.
+ */
+export type OpinionStep =
+  | { kind: 'not_a_judgment' }
+  | { kind: 'decided'; status: OpinionCheck; problems: string[] }
+  | { kind: 'ask'; task: string; parts: OpinionPart[]; bench: string[]; textsHash: string };
+
+export async function prepareOpinionCheck(db: Db, sourceId: string): Promise<OpinionStep> {
   const src = (
-    await library.query<{
+    await db.query<{
       type: string;
       title: string;
       bench: string[] | null;
@@ -92,32 +105,27 @@ export async function checkOpinions(
     }>('select type, title, bench, roles_sampled, opinions_note from sources where id = $1', [sourceId])
   ).rows[0];
   if (!src) throw new Error(`source ${sourceId} not found`);
-  if (src.type !== 'judgment') return { status: 'not_a_judgment', problems: [], asked: false };
+  if (src.type !== 'judgment') return { kind: 'not_a_judgment' };
   // The editor checked this judgment's paragraphs, their opinions and judges included: hers is the last word.
   if (src.roles_sampled) {
-    await recordOpinionCheck(library, sourceId, 'confirmed', {
-      ...src.opinions_note,
-      problems: [],
-      confirmedBy: 'editor',
-    });
-    return { status: 'confirmed', problems: [], asked: false };
+    await recordOpinionCheck(db, sourceId, 'confirmed', { ...src.opinions_note, problems: [], confirmedBy: 'editor' });
+    return { kind: 'decided', status: 'confirmed', problems: [] };
   }
   const paras = (
-    await library.query<{ para_no: string | null; read_opinion: string | null; judge: string | null; text: string }>(
+    await db.query<{ para_no: string | null; read_opinion: string | null; judge: string | null; text: string }>(
       "select para_no, read_opinion, judge, text from chunks where source_id = $1 and kind <> 'headnote' order by seq",
       [sourceId],
     )
   ).rows;
   const summary =
     (
-      await library.query<{ text: string }>(
+      await db.query<{ text: string }>(
         "select text from chunks where source_id = $1 and kind = 'headnote' order by seq limit 1",
         [sourceId],
       )
     ).rows[0]?.text ?? null;
   const bench = src.bench ?? [];
   const parts = opinionParts(paras.map((p) => ({ opinion: p.read_opinion, judge: p.judge })));
-
   const prompt = PROMPTS['opinions.read'];
   const textsHash = createHash('sha256')
     .update(paras.map((p) => p.text).join('\u0000'))
@@ -126,49 +134,92 @@ export async function checkOpinions(
   const keptSecond =
     kept?.second && kept.textsHash === textsHash && kept.promptVersion === prompt.version ? kept.second : null;
 
-  let status: OpinionCheck;
-  let problems = checkOpinionReading(bench, parts).map((p) => p.detail);
-  let second: OpinionReading | null = null;
-  let asked = false;
-  if (problems.length) status = 'flagged';
-  else if (bench.length === 1 && parts.length === 1) status = 'confirmed';
-  else if (keptSecond) {
+  const decide = async (status: OpinionCheck, problems: string[], second: OpinionReading | null) => {
+    await recordOpinionCheck(db, sourceId, status, {
+      problems,
+      second,
+      textsHash,
+      promptVersion: second ? prompt.version : null,
+    });
+    return { kind: 'decided' as const, status, problems };
+  };
+  const failed = checkOpinionReading(bench, parts).map((p) => p.detail);
+  if (failed.length) return decide('flagged', failed, null);
+  if (bench.length === 1 && parts.length === 1) return decide('confirmed', [], null);
+  if (keptSecond) {
     // The same paragraphs were read before by this prompt version: compare again, nothing asked.
-    second = keptSecond;
-    problems = compareReadings(parts, second, bench);
-    status = problems.length ? 'flagged' : 'confirmed';
-  } else if (!deps.gateway) status = 'pending';
-  else {
-    try {
-      asked = true;
-      const r = await deps.gateway.run(
-        {
-          prompt,
-          schema: OpinionReadingSchema,
-          task: opinionsTask(
-            src.title,
-            bench,
-            summary,
-            paras.map((p, i) => ({ position: i + 1, paraNo: p.para_no, text: p.text })),
-          ),
-        },
-        deps.usage,
-      );
-      second = r.data;
-      problems = compareReadings(parts, second, bench);
-      status = problems.length ? 'flagged' : 'confirmed';
-    } catch (err) {
-      skipOptionalStep('The second reading of who wrote which opinion', err);
-      status = 'pending';
-    }
+    const problems = compareReadings(parts, keptSecond, bench);
+    return decide(problems.length ? 'flagged' : 'confirmed', problems, keptSecond);
   }
-  await recordOpinionCheck(library, sourceId, status, {
+  return {
+    kind: 'ask',
+    task: opinionsTask(
+      src.title,
+      bench,
+      summary,
+      paras.map((p, i) => ({ position: i + 1, paraNo: p.para_no, text: p.text })),
+    ),
+    parts,
+    bench,
+    textsHash,
+  };
+}
+
+/** The second reader's answer, compared with the first reading and recorded. */
+export async function applySecondReading(
+  db: Db,
+  sourceId: string,
+  step: Extract<OpinionStep, { kind: 'ask' }>,
+  second: OpinionReading,
+): Promise<{ status: OpinionCheck; problems: string[] }> {
+  const problems = compareReadings(step.parts, second, step.bench);
+  const status: OpinionCheck = problems.length ? 'flagged' : 'confirmed';
+  await recordOpinionCheck(db, sourceId, status, {
     problems,
     second,
-    textsHash,
-    promptVersion: second ? prompt.version : null,
+    textsHash: step.textsHash,
+    promptVersion: PROMPTS['opinions.read'].version,
   });
-  return { status, problems, asked };
+  return { status, problems };
+}
+
+/** Waiting for a second reading: every paragraph's opinion stays 'unknown'. */
+export async function markOpinionsPending(
+  db: Db,
+  sourceId: string,
+  step: Extract<OpinionStep, { kind: 'ask' }>,
+): Promise<void> {
+  await recordOpinionCheck(db, sourceId, 'pending', {
+    problems: [],
+    second: null,
+    textsHash: step.textsHash,
+    promptVersion: null,
+  });
+}
+
+export async function checkOpinions(
+  sourceId: string,
+  deps: { library: Db; gateway: Gateway | null; usage: UsageSink },
+): Promise<OpinionCheckResult> {
+  const { library } = deps;
+  const step = await prepareOpinionCheck(library, sourceId);
+  if (step.kind === 'not_a_judgment') return { status: 'not_a_judgment', problems: [], asked: false };
+  if (step.kind === 'decided') return { status: step.status, problems: step.problems, asked: false };
+  if (!deps.gateway) {
+    await markOpinionsPending(library, sourceId, step);
+    return { status: 'pending', problems: [], asked: false };
+  }
+  try {
+    const r = await deps.gateway.run(
+      { prompt: PROMPTS['opinions.read'], schema: OpinionReadingSchema, task: step.task },
+      deps.usage,
+    );
+    return { ...(await applySecondReading(library, sourceId, step, r.data)), asked: true };
+  } catch (err) {
+    skipOptionalStep('The second reading of who wrote which opinion', err);
+    await markOpinionsPending(library, sourceId, step);
+    return { status: 'pending', problems: [], asked: true };
+  }
 }
 
 /** The verdict, and the opinions the paragraphs carry because of it. */

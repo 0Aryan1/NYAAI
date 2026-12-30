@@ -10,8 +10,13 @@ import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { OpinionReading } from '@nyaai/legal';
-import type { Gateway } from '../../src/services/llm-gateway/index.ts';
+import type { BatchGateway, BatchItem, Gateway } from '../../src/services/llm-gateway/index.ts';
 import { checkOpinions } from '../../src/services/ingest/opinions.ts';
+import {
+  collectOpinionBatches,
+  planOpinionBatch,
+  submitOpinionBatch,
+} from '../../src/services/ingest/batch-opinions.ts';
 import { noUsage } from '../../src/services/usage/index.ts';
 import { sharedLibraryId } from '../helpers.ts';
 
@@ -137,6 +142,7 @@ describe.skipIf(!up)('checkOpinions (integration)', () => {
 
   afterAll(async () => {
     if (!owner) return;
+    await owner.query("delete from ai_batches where external_id like 'msgbatch_optest_%'");
     await owner.query('delete from sources where id = any($1)', [made]);
     await Promise.all([owner.end(), library.end()]);
   });
@@ -210,6 +216,73 @@ describe.skipIf(!up)('checkOpinions (integration)', () => {
     expect((await checkOpinions(id, { library, gateway: g, usage: noUsage })).status).toBe('confirmed');
     expect(g.asked).toBe(0);
     expect((await state(id)).opinions).toEqual(['majority', 'majority']);
+  });
+
+  it('as a batch: sends each waiting judgment once, then applies the answers by the same rules', async () => {
+    const agrees = await judgment({ bench: BENCH });
+    const differs = await judgment({ bench: BENCH });
+    const changes = await judgment({ bench: BENCH });
+    const alone = await judgment({
+      bench: ['B.V. Nagarathna'],
+      paras: [
+        ['majority', 'B.V. Nagarathna'],
+        ['majority', 'B.V. Nagarathna'],
+      ],
+    });
+    const mine = [agrees, differs, changes, alone];
+    // A stand-in batch service: remembers what was sent; each judgment's answer is set below.
+    const sent: BatchItem[] = [];
+    let ended = false;
+    const answers = new Map<string, OpinionReading>();
+    const batches: BatchGateway = {
+      submit: async (items) => {
+        sent.push(...items);
+        return { id: `msgbatch_optest_${randomUUID()}`, model: 'claude-haiku-5-5' };
+      },
+      status: async () => ({
+        status: ended ? 'ended' : 'in_progress',
+        processing: ended ? 0 : 1,
+        succeeded: sent.length,
+        errored: 0,
+        canceled: 0,
+        expired: 0,
+      }),
+      async *results() {
+        for (const item of sent) {
+          const id = [...answers.keys()].find((k) => item.request.task.includes(k));
+          yield { customId: item.customId, kind: 'ok', data: answers.get(id!)!, costMicroUsd: 300 } as never;
+        }
+      },
+    };
+
+    const plan = await planOpinionBatch(library, { sourceIds: mine });
+    // One judge, one opinion: decided without asking. The other three become questions.
+    expect(plan.decided).toEqual({ confirmed: 1 });
+    expect(plan.questions.map((q) => q.sourceId).sort()).toEqual([agrees, differs, changes].sort());
+    const r = await submitOpinionBatch(library, batches, plan.questions);
+    expect(r.sent).toBe(3);
+    // Waiting: not planned again, and still pending (no paragraph counts as the majority).
+    expect((await planOpinionBatch(library, { sourceIds: mine })).questions).toEqual([]);
+    expect((await state(agrees)).check).toBe('pending');
+    expect(await collectOpinionBatches(library, batches, noUsage, { batchIds: r.batchIds })).toMatchObject([
+      { state: 'waiting' },
+    ]);
+
+    // The answers name their judgment by its title; one judgment's text changes before they arrive.
+    const title = async (id: string) =>
+      (await owner.query<{ title: string }>('select title from sources where id = $1', [id])).rows[0]!.title;
+    answers.set(await title(agrees), AGREES);
+    answers.set(await title(differs), DIFFERS);
+    answers.set(await title(changes), AGREES);
+    await owner.query("update chunks set text = text || ' Amended.' where source_id = $1 and seq = 1", [changes]);
+    ended = true;
+    const [done] = await collectOpinionBatches(library, batches, noUsage, { batchIds: r.batchIds });
+    expect(done).toMatchObject({ state: 'applied', confirmed: 1, flagged: 1, stale: 1, failed: 0 });
+    expect((await state(agrees)).opinions).toEqual(['majority', 'majority', 'majority', 'dissent', 'dissent']);
+    expect((await state(differs)).check).toBe('flagged');
+    // The changed one waits for the next batch.
+    expect((await state(changes)).check).toBe('pending');
+    expect((await planOpinionBatch(library, { sourceIds: mine })).questions.map((q) => q.sourceId)).toEqual([changes]);
   });
 
   it("takes the editor's check as the last word", async () => {

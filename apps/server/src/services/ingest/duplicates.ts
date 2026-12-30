@@ -53,25 +53,35 @@ export async function findDuplicates(db: Db, opts: { sourceId?: string } = {}): 
     add(r.a, r.b, 'same_file');
 
   // 2. The same paragraphs, word for word (one judgment filed under two connected matters; one Act loaded twice).
+  // Compared by each paragraph's stored key (`chunks.para_key`, migration 0037: case and spacing ignored, paragraphs
+  // of 80+ characters), read from its index, never recomputed: for one source, its own keys are looked up (a few
+  // hundred lookups at any library size); for the whole library, every key once.
   for (const r of (
     await db.query<{ a: string; b: string; overlap: number }>(
       `with mine as (
-         select distinct c.source_id as sid, s.type, text_key(c.text) as k
+         select distinct c.source_id as sid, s.type, c.para_key as k
            from chunks c join sources s on s.id = c.source_id
-          where ${IN_LIBRARY} and c.status <> 'retired' and length(c.text) >= 80 and ($1::uuid is null or s.id = $1::uuid)),
+          where ${IN_LIBRARY} and c.status <> 'retired' and c.para_key is not null
+            and ($1::uuid is null or s.id = $1::uuid)),
        other as (
-         select distinct c.source_id as sid, s.type, text_key(c.text) as k
-           from chunks c join sources s on s.id = c.source_id
-          where ${IN_LIBRARY} and c.status <> 'retired' and length(c.text) >= 80
-            and ($1::uuid is null or text_key(c.text) in (select k from mine))),
+         select distinct c.source_id as sid, s.type, m.k
+           from mine m
+           cross join lateral (
+             -- offset 0 keeps this one index lookup per key: the planner over-estimates the rows a key matches and
+             -- would otherwise read every paragraph to hash-join them.
+             select c.source_id from chunks c where c.para_key = m.k and c.status <> 'retired' offset 0) c
+           join sources s on s.id = c.source_id
+          where $1::uuid is not null and ${IN_LIBRARY}
+         union all
+         select sid, type, k from mine where $1::uuid is null),
        shared as (
          select m.sid as a, o.sid as b, count(*) as n
            from mine m join other o on o.k = m.k and o.type = m.type and o.sid <> m.sid
           where $1::uuid is not null or m.sid < o.sid
           group by 1, 2),
        size as (
-         select c.source_id as sid, count(distinct text_key(c.text)) as n from chunks c
-          where c.status <> 'retired' and length(c.text) >= 80
+         select c.source_id as sid, count(distinct c.para_key) as n from chunks c
+          where c.status <> 'retired' and c.para_key is not null
             and c.source_id in (select a from shared union select b from shared)
           group by 1)
        select sh.a, sh.b, (sh.n::float / least(x.n, y.n))::float as overlap

@@ -168,6 +168,57 @@ describe.skipIf(!dbReady)('the logbook of loads (integration)', () => {
     }
   });
 
+  it('stops at a spending limit before starting another item; a retry goes on from there', async () => {
+    // Each item spends 1,000 Voyage tokens and US$0.01.
+    const handler: ItemHandler<{ n: number }> = async ({ n }, ctx) => {
+      await ctx.usage({
+        provider: 'voyage',
+        model: 'voyage-law-2',
+        purpose: 'embed.library',
+        inputTokens: 1000,
+        costMicroUsd: 10_000,
+      });
+      return { outcome: `n${n}` };
+    };
+    const items = [1, 2, 3, 4, 5, 6].map((n) => ({ key: `lim:${n}`, input: { n } }));
+    const tokens = await runLoad(library, { adapter, version: '1' }, items, handler, {
+      usage,
+      limits: { tokens: { voyage: 2500 } },
+    });
+    // After 3 items (3,000 tokens) the limit is reached, so no fourth starts.
+    expect(tokens.counts).toMatchObject({ done: 3, pending: 3 });
+    expect(tokens.note).toMatch(/voyage token limit \(2,500; used 3,000\)/);
+    expect(tokens.status).toBe('partial');
+
+    // A retry with a fresh limit loads what was left.
+    const rest = await retryRun(library, tokens.runId, handler, { usage, limits: { usd: 0.02 } });
+    expect(rest!.counts).toMatchObject({ items: 3, done: 2, pending: 1 });
+    expect(rest!.note).toMatch(/spending limit \(US\$0.02/);
+    // Provider and model can be named together.
+    const byModel = await runLoad(library, { adapter, version: '1' }, items.slice(0, 2), handler, {
+      usage,
+      limits: { tokens: { 'voyage:voyage-law-2': 1 } },
+    });
+    expect(byModel.counts).toMatchObject({ done: 1, pending: 1 });
+  });
+
+  it('an item that finds a shared allowance spent waits (not failed), and the run stops', async () => {
+    const handler: ItemHandler<{ n: number }> = async ({ n }) => {
+      if (n >= 3) throw Object.assign(new Error('The Voyage token allowance is used.'), { code: 'LIMIT_REACHED' });
+      return { outcome: `n${n}` };
+    };
+    const s = await runLoad(
+      library,
+      { adapter, version: '1' },
+      [1, 2, 3, 4, 5].map((n) => ({ key: `al:${n}`, input: { n } })),
+      handler,
+      { usage },
+    );
+    expect(s.counts).toMatchObject({ done: 2, failed: 0, pending: 3 });
+    expect(s.note).toMatch(/allowance is used\. The rest were not tried/);
+    expect(s.status).toBe('partial');
+  });
+
   it('stops after failures in a row with the same error, and a retry loads only what is left', async () => {
     let credits = false;
     const handler: ItemHandler<{ n: number }> = async ({ n }) => {

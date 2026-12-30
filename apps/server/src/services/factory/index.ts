@@ -9,7 +9,7 @@ import { createEscr, type Escr } from '../escr/index.ts';
 import { createWebSearch, type WebSearch } from '../web-search/index.ts';
 import { createStorage, type Storage } from '../storage/index.ts';
 import type { UsageSink } from '../usage/index.ts';
-import { createVoyage, type Voyage } from '../voyage/index.ts';
+import { createVoyage, type TokenAllowance, type Voyage } from '../voyage/index.ts';
 import { voyagePrice } from '../pricing/index.ts';
 
 export function storageFrom(config: Config): Storage {
@@ -23,7 +23,7 @@ export function storageFrom(config: Config): Storage {
   });
 }
 
-export function voyageFrom(config: Config, usage: UsageSink): Voyage {
+export function voyageFrom(config: Config, usage: UsageSink, opts: { allowance?: TokenAllowance } = {}): Voyage {
   if (config.E2E_FAKE_AI) return createFakeVoyage();
   if (!config.VOYAGE_API_KEY) throw new Error('VOYAGE_API_KEY is not set; search indexing needs it.');
   return createVoyage(
@@ -35,6 +35,7 @@ export function voyageFrom(config: Config, usage: UsageSink): Voyage {
       rerankPricePerM: voyagePrice(config.VOYAGE_RERANK_MODEL),
       maxBatchTokens: config.VOYAGE_MAX_BATCH_TOKENS,
       baseUrl: config.VOYAGE_BASE_URL,
+      allowance: opts.allowance,
     },
     usage,
   );

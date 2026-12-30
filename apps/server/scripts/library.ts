@@ -70,6 +70,10 @@
  *                                             checked, free; a judgment with more than one judge stays pending (no
  *                                             paragraph counts as the majority) until --ask has the labeller read
  *                                             it too (one Claude call each, about US$0.0006). --again: all judgments
+ *   pnpm library opinions --batch [--max-usd n] | --estimate
+ *                                             the same second reading as a batch (half price), newest judgments
+ *                                             first; --estimate prices it and sends nothing; answers are applied by
+ *                                             `pnpm library batches`
  *   pnpm library vector-eval [--sample 300] [--no-questions]
  *                                             how well the meaning-search catalogue (half precision, migration 0036)
  *                                             finds the true nearest paragraphs, worked out exactly from the full
@@ -83,6 +87,8 @@
  *                                             one run's items with their results and errors
  *   pnpm library runs --retry <id>          load the failed and unstarted items of a run again, as a new run
  *   Loads take --parallel n (1–16, default 1): n items at a time, for loads that wait on Voyage or a download.
+ *   Loads and retries take --max-usd <n> and --max-voyage-tokens <n>: the run starts no new item once it has spent
+ *   that much (a budget, or what is left of a free allowance); the rest stay pending for `runs --retry`.
  *   Every command that loads or changes works (finish, relabel, kanoon, reload, resplit, official, pack, escr) records
  *   a run; a run stops after five failures in a row with the same error, leaving the rest to retry.
  *   pnpm library relink [--dry]             keep the Kanoon link of each official copy that replaced a Kanoon text
@@ -113,6 +119,10 @@ import { assignIdentifiers } from '../src/services/ingest/identifiers.ts';
 import { collectBatches } from '../src/services/ingest/batch-label.ts';
 import { scoreLabeller, scoreRules } from '../src/services/ingest/label-eval.ts';
 import { vectorEval } from '../src/services/search/vector-eval.ts';
+import { collectOpinionBatches, planOpinionBatch, submitOpinionBatch } from '../src/services/ingest/batch-opinions.ts';
+import { anthropicPrice } from '../src/services/pricing/index.ts';
+import { PROMPTS } from '@nyaai/prompts';
+import { TokenAllowance } from '../src/services/voyage/index.ts';
 import type { IndiaCodeAct } from '../src/services/india-code/index.ts';
 import { createGapLookup, searchWithLookup, type TenantRunner } from '../src/services/lookup/index.ts';
 import {
@@ -146,6 +156,7 @@ const { values } = parseArgs({
     rules: { type: 'boolean' },
     again: { type: 'boolean' },
     ask: { type: 'boolean' },
+    estimate: { type: 'boolean' },
     parallel: { type: 'string' },
     grant: { type: 'string' },
     ref: { type: 'string' },
@@ -157,6 +168,8 @@ const { values } = parseArgs({
     finish: { type: 'boolean' },
     'no-label': { type: 'boolean' },
     'no-questions': { type: 'boolean' },
+    'max-usd': { type: 'string' },
+    'max-voyage-tokens': { type: 'string' },
     sample: { type: 'string' },
   },
 });
@@ -165,18 +178,38 @@ const config = loadConfig();
 if (!config.DATABASE_URL_LIBRARY) throw new Error('DATABASE_URL_LIBRARY is not set');
 // --parallel n: loads run n items at a time (Voyage and downloads wait on the network), each needing a connection.
 const parallel = Math.max(1, Math.min(16, Number(values.parallel ?? 1) || 1));
+// --max-usd / --max-voyage-tokens: the run stops before starting an item once it has spent this much (a budget, or
+// what is left of a free allowance); the rest stay pending for `runs --retry`.
+const positive = (v: string | undefined, flag: string) => {
+  if (v === undefined) return undefined;
+  const n = Number(v.replace(/[_,]/g, ''));
+  if (!Number.isFinite(n) || n <= 0) throw new Error(`${flag} needs a positive number`);
+  return n;
+};
+const maxUsd = positive(values['max-usd'], '--max-usd');
+const maxVoyage = positive(values['max-voyage-tokens'], '--max-voyage-tokens');
+// The Voyage cap is kept on every request, not only between items: several items run at once, and one judgment can
+// need tens of thousands of tokens, so a check between items alone could pass the cap (and charge a paid account).
+const voyageAllowance = maxVoyage !== undefined ? new TokenAllowance(maxVoyage) : undefined;
+const limits =
+  maxUsd !== undefined || maxVoyage !== undefined
+    ? {
+        ...(maxUsd !== undefined ? { usd: maxUsd } : {}),
+        ...(maxVoyage !== undefined ? { tokens: { voyage: maxVoyage } } : {}),
+      }
+    : undefined;
 const library = createPool(config.DATABASE_URL_LIBRARY, parallel + 2);
 const usage = usageSink(library, { collegeId: 'global', ownerId: null });
 const deps = {
   library,
-  voyage: voyageFrom(config, usage),
+  voyage: voyageFrom(config, usage, { allowance: voyageAllowance }),
   gateway: gatewayFrom(config),
   usage,
   embedModel: config.VOYAGE_EMBED_MODEL,
   progress: (s: string) => void process.stdout.write(`  ${s}…\n`),
 };
 
-const adapters = loadAdapters(config, { library, progress: deps.progress }, { dry: values.dry });
+const adapters = loadAdapters(config, { library, progress: deps.progress, voyageAllowance }, { dry: values.dry });
 const usd = (micro: number) => `US$${(micro / 1e6).toFixed(4)}`;
 const ago = (d: Date) => d.toISOString().slice(0, 16).replace('T', ' ');
 
@@ -193,7 +226,7 @@ async function runCli(adapter: string, items: LoadItem[], args: Record<string, u
     { adapter, version: a.version, args: { ...args, versions: runVersions(config) } },
     items,
     a.handler,
-    { usage, log: (l) => console.log(l), parallel },
+    { usage, log: (l) => console.log(l), parallel, limits },
   );
   printSummary(s);
   return s;
@@ -250,8 +283,11 @@ const sourceItems = (ids: string[]): LoadItem[] => ids.map((id) => ({ key: `sour
 try {
   if (command === 'finish') {
     const ids = values.all
-      ? (
-          await library.query<{ id: string }>("select id from sources where status = 'processing' order by created_at")
+      ? // Newest decisions first: when a budget stops the run, what is finished is the most recent law.
+        (
+          await library.query<{ id: string }>(
+            "select id from sources where status = 'processing' order by decided_on desc nulls last, created_at",
+          )
         ).rows.map((r) => r.id)
       : (values.source ?? []);
     const noLabel = !!values['no-label'];
@@ -342,7 +378,14 @@ try {
     const batches = batchGatewayFrom(config);
     if (!batches) throw new Error('batches needs ANTHROPIC_API_KEY');
     const results = await collectBatches(library, batches, usage);
-    if (!results.length) console.log('No batch is waiting.');
+    const opinionResults = await collectOpinionBatches(library, batches, usage);
+    if (!results.length && !opinionResults.length) console.log('No batch is waiting.');
+    for (const r of opinionResults)
+      console.log(
+        r.state === 'waiting'
+          ? `  ${r.externalId} (opinions): still running (${r.processing} request(s) left)`
+          : `  ${r.externalId} (opinions): applied; ${r.confirmed} confirmed, ${r.flagged} flagged for the editor, ${r.stale} not applied (changed meanwhile), ${r.failed} request(s) failed; US$${((r.costMicroUsd ?? 0) / 1e6).toFixed(4)}`,
+      );
     for (const r of results)
       console.log(
         r.state === 'waiting'
@@ -461,6 +504,41 @@ try {
       )
     ).rows.map((r) => r.id);
     await runCli('resplit', sourceItems(ids), {});
+  } else if (command === 'opinions' && (values.batch || values.estimate)) {
+    // The second reading as a batch, half price: judgments still waiting, newest first. --estimate prices it and sends
+    // nothing; --max-usd sends only the newest that fit. Judgments that need no reading are decided either way (free).
+    const plan = await planOpinionBatch(library, { sourceIds: values.source?.length ? values.source : undefined });
+    const price = anthropicPrice(config.MODEL_CHECKER);
+    // Prices are US$ per million tokens and a batch costs half; about 3.6 characters a token in, and about 120 tokens
+    // out a judgment (812 online readings of 2024: 5,809 in and 102 out on average).
+    const costOf = (task: string) =>
+      (((PROMPTS['opinions.read'].system.length + task.length) / 3.6) * price.in + 120 * price.out) / 1e6 / 2;
+    const all = plan.questions.reduce((sum, q) => sum + costOf(q.task), 0);
+    const decided = Object.entries(plan.decided)
+      .map(([k, n]) => `${n} ${k}`)
+      .join(', ');
+    console.log(`Decided without asking: ${decided || 'none'}`);
+    console.log(
+      `Waiting for a second reading: ${plan.questions.length} judgment(s); about US$${all.toFixed(2)} as a batch`,
+    );
+    if (values.estimate || !plan.questions.length) {
+      if (values.estimate) console.log('Nothing sent (--estimate).');
+    } else {
+      const batches = batchGatewayFrom(config);
+      if (!batches) throw new Error('opinions --batch needs ANTHROPIC_API_KEY (with credits)');
+      let spend = 0;
+      const send = plan.questions.filter((q) => {
+        spend += costOf(q.task);
+        return maxUsd === undefined || spend <= maxUsd;
+      });
+      if (!send.length) console.log(`Nothing fits under US$${maxUsd}.`);
+      else {
+        const r = await submitOpinionBatch(library, batches, send);
+        console.log(
+          `Sent ${r.sent} judgment(s) (newest first${send.length < plan.questions.length ? `; ${plan.questions.length - send.length} left for later, over the limit` : ''}) in ${r.batchIds.length} batch(es); run \`pnpm library batches\` to apply the answers`,
+        );
+      }
+    }
   } else if (command === 'opinions') {
     const ids = (
       await library.query<{ id: string }>(
@@ -788,7 +866,12 @@ try {
         throw new Error(
           `run ${values.retry} (${run.adapter}) was started by the worker: it retries its own jobs, and the editor can press "Load again"`,
         );
-      const s = await retryRun(library, values.retry, a.handler, { usage, log: (l) => console.log(l), parallel });
+      const s = await retryRun(library, values.retry, a.handler, {
+        usage,
+        log: (l) => console.log(l),
+        parallel,
+        limits,
+      });
       if (s) printSummary(s);
       else console.log('Nothing to retry: every item of that run is done or skipped.');
     } else {

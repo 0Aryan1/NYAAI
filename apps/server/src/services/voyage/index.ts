@@ -26,6 +26,51 @@ export interface VoyageConfig {
   /** Largest embedding request, in tokens (≈ chars/4). Lower it for accounts on reduced rate limits. */
   maxBatchTokens?: number;
   sleep?: (ms: number) => Promise<void>;
+  /** Tokens this client (and every client sharing it) may still spend on embeddings; see `TokenAllowance`. */
+  allowance?: TokenAllowance;
+}
+
+/**
+ * A cap on embedding tokens shared by every Voyage client of a process (decision 2026-12-30): what is left of an
+ * account's free allowance, or a budget. Each request reserves an over-estimate of its tokens before it is sent
+ * (characters / 2.5; voyage-law-2 measured 3.4 characters a token on the 2024 judgments) and is sent only if the
+ * reservation fits; the reservation is then settled at the tokens Voyage reports. So the cap is never passed while the
+ * over-estimate holds, even with many requests at once, and a request that does not fit is split smaller before it is
+ * refused. Why our own rule: an account with a payment method does not stop when its free tokens end, it charges.
+ */
+export class TokenAllowance {
+  used = 0;
+  private reserved = 0;
+  constructor(readonly max: number) {}
+  static estimate(texts: string[]): number {
+    return Math.ceil(texts.reduce((n, t) => n + t.length, 0) / 2.5) + 8 * texts.length;
+  }
+  left(): number {
+    return this.max - this.used - this.reserved;
+  }
+  reserve(tokens: number): boolean {
+    if (tokens > this.left()) return false;
+    this.reserved += tokens;
+    return true;
+  }
+  settle(reserved: number, actual: number): void {
+    this.reserved -= reserved;
+    this.used += actual;
+  }
+  release(reserved: number): void {
+    this.reserved -= reserved;
+  }
+}
+
+/** The allowance is spent: what was not embedded waits for a new allowance (a run's item goes back to pending). */
+export class AllowanceReachedError extends Error {
+  readonly code = 'LIMIT_REACHED';
+  constructor(allowance: TokenAllowance) {
+    super(
+      `The Voyage token allowance is used (${allowance.used.toLocaleString('en')} of ${allowance.max.toLocaleString('en')}); nothing more is sent.`,
+    );
+    this.name = 'AllowanceReachedError';
+  }
 }
 
 export class VoyageError extends ExternalServiceError {
@@ -92,15 +137,27 @@ export function createVoyage(cfg: VoyageConfig, usage: UsageSink): Voyage {
   return {
     async embed(texts, inputType, purpose) {
       const vectors: number[][] = [];
-      for (const batch of batches(texts)) {
-        const r = await post<{ data: { embedding: number[]; index: number }[]; usage: { total_tokens: number } }>(
-          '/embeddings',
-          {
-            input: batch,
-            model: cfg.embedModel,
-            input_type: inputType,
-          },
-        );
+      const send = async (batch: string[]): Promise<void> => {
+        const allowance = cfg.allowance;
+        const estimate = allowance ? TokenAllowance.estimate(batch) : 0;
+        if (allowance && !allowance.reserve(estimate)) {
+          // Near the end of the allowance: smaller requests fit where a large one does not.
+          if (batch.length > 1) {
+            const half = Math.ceil(batch.length / 2);
+            await send(batch.slice(0, half));
+            await send(batch.slice(half));
+            return;
+          }
+          throw new AllowanceReachedError(allowance);
+        }
+        let r: { data: { embedding: number[]; index: number }[]; usage: { total_tokens: number } };
+        try {
+          r = await post('/embeddings', { input: batch, model: cfg.embedModel, input_type: inputType });
+        } catch (err) {
+          allowance?.release(estimate);
+          throw err;
+        }
+        allowance?.settle(estimate, r.usage.total_tokens);
         const ordered = [...r.data].sort((a, b) => a.index - b.index).map((d) => d.embedding);
         if (ordered.some((v) => v.length !== EMBED_DIMS))
           throw new VoyageError(`expected ${EMBED_DIMS}-dim vectors`, 0);
@@ -113,7 +170,8 @@ export function createVoyage(cfg: VoyageConfig, usage: UsageSink): Voyage {
           units: batch.length,
           costMicroUsd: r.usage.total_tokens * cfg.embedPricePerM,
         });
-      }
+      };
+      for (const batch of batches(texts)) await send(batch);
       return vectors;
     },
 

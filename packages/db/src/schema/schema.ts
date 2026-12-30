@@ -1108,17 +1108,22 @@ export const chunks = pgTable("chunks", {
 	changedBy: uuid("changed_by"),
 	ruleRole: paraRole("rule_role"),
 	readOpinion: opinionType("read_opinion"),
+	paraKey: text("para_key").generatedAlwaysAs(sql`
+CASE
+    WHEN (length(text) >= 80) THEN text_key(text)
+    ELSE NULL::text
+END`),
 }, (table) => [
 	index("chunks_act_section").using("btree", table.actName.asc().nullsLast().op("text_ops"), table.section.asc().nullsLast().op("text_ops")),
-	index("chunks_court_date").using("btree", table.courtLevel.asc().nullsLast().op("text_ops"), table.court.asc().nullsLast().op("text_ops"), table.decidedOn.asc().nullsLast().op("date_ops")),
+	index("chunks_court_date").using("btree", table.courtLevel.asc().nullsLast().op("date_ops"), table.court.asc().nullsLast().op("date_ops"), table.decidedOn.asc().nullsLast().op("text_ops")),
 	index("chunks_embedding_half_hnsw").using("hnsw", sql`((embedding)::halfvec(1024))`).with({m: "16",ef_construction: "64"}),
+	index("chunks_para_key").using("btree", table.paraKey.asc().nullsLast().op("text_ops")).where(sql`(para_key IS NOT NULL)`),
 	index("chunks_parent").using("btree", table.parentId.asc().nullsLast().op("uuid_ops")),
-	index("chunks_privacy").using("btree", table.collegeId.asc().nullsLast().op("enum_ops"), table.visibility.asc().nullsLast().op("enum_ops"), table.ownerId.asc().nullsLast().op("uuid_ops"), table.status.asc().nullsLast().op("enum_ops")),
+	index("chunks_privacy").using("btree", table.collegeId.asc().nullsLast().op("enum_ops"), table.visibility.asc().nullsLast().op("enum_ops"), table.ownerId.asc().nullsLast().op("uuid_ops"), table.status.asc().nullsLast().op("uuid_ops")),
 	index("chunks_source_seq").using("btree", table.sourceId.asc().nullsLast().op("int4_ops"), table.seq.asc().nullsLast().op("uuid_ops")),
-	index("chunks_text_key").using("btree", sql`text_key(text)`).where(sql`(length(text) >= 80)`),
 	index("chunks_tsv_gin").using("gin", table.tsv.asc().nullsLast().op("tsvector_ops")),
-	index("chunks_unit_key").using("btree", table.unitKey.asc().nullsLast().op("text_ops"), table.validFrom.asc().nullsLast().op("text_ops")).where(sql`(unit_key IS NOT NULL)`),
-	index("chunks_validity").using("btree", table.lawStatus.asc().nullsLast().op("enum_ops"), table.validFrom.asc().nullsLast().op("date_ops"), table.validTo.asc().nullsLast().op("date_ops")),
+	index("chunks_unit_key").using("btree", table.unitKey.asc().nullsLast().op("date_ops"), table.validFrom.asc().nullsLast().op("date_ops")).where(sql`(unit_key IS NOT NULL)`),
+	index("chunks_validity").using("btree", table.lawStatus.asc().nullsLast().op("enum_ops"), table.validFrom.asc().nullsLast().op("enum_ops"), table.validTo.asc().nullsLast().op("date_ops")),
 	foreignKey({
 			columns: [table.sourceId],
 			foreignColumns: [sources.id],

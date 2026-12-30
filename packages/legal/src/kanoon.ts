@@ -17,8 +17,16 @@ export function decodeEntities(s: string): string {
   });
 }
 
-/** HTML to plain text: tags dropped, entities (&amp;, &#8217;) decoded. */
-export const stripTags = (s: string) => decodeEntities(s.replace(/<[^>]+>/g, ''));
+/**
+ * Invisible control characters out of text from outside (decision 2026-12-30): a PDF's broken font map or an HTML
+ * `&#0;` can carry a NUL, which Postgres refuses ("invalid byte sequence for encoding UTF8: 0x00"), and the others
+ * are never part of what a court or a legislature wrote. Tabs and line breaks stay.
+ */
+// eslint-disable-next-line no-control-regex -- matching control characters is the point
+export const withoutControlChars = (s: string) => s.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '');
+
+/** HTML to plain text: tags dropped, entities (&amp;, &#8217;) decoded, control characters dropped. */
+export const stripTags = (s: string) => withoutControlChars(decodeEntities(s.replace(/<[^>]+>/g, '')));
 const squash = (s: string) => s.replace(/\s+/g, ' ').trim();
 
 const MONTHS: Record<string, string> = {
