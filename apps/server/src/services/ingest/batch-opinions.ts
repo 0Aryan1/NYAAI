@@ -22,8 +22,8 @@ import {
 
 type Db = pg.Pool | pg.PoolClient;
 const PROMPT = PROMPTS['opinions.read'];
-/** One batch holds at most this many characters of tasks (the API's limit is 256 MB a batch). */
-const BATCH_CHARS = 80_000_000;
+/** One batch holds at most this many characters of tasks: small enough to upload in time (see batch-label.ts). */
+const BATCH_CHARS = 25_000_000;
 const HASH_CHARS = 16;
 
 export interface OpinionBatchPlan {

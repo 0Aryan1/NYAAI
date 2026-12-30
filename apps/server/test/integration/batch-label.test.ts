@@ -117,6 +117,7 @@ describe.skipIf(!dbReady)('the labeller as a batch (integration)', () => {
     expect(sent).toMatchObject({ paragraphs: 3, requests: 1, sources: 1 }); // the checked judgment is never sent
     expect(await submitLabelBatch(library, f.gateway, { sourceIds: [a] })).toMatchObject({
       batchId: null,
+      batchIds: [],
       paragraphs: 0,
     });
 
@@ -158,6 +159,7 @@ describe.skipIf(!dbReady)('the labeller as a batch (integration)', () => {
     // The paragraph the labeller left "not sure" is not sent again by the same labeller, unless asked to.
     expect(await submitLabelBatch(library, fakeBatches().gateway, { sourceIds: [a] })).toMatchObject({
       batchId: null,
+      batchIds: [],
       paragraphs: 0,
     });
     expect(await submitLabelBatch(library, fakeBatches().gateway, { sourceIds: [a], again: true })).toMatchObject({

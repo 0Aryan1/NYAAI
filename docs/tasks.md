@@ -287,10 +287,11 @@ Agreed order. After every step the updated plan is shown to the owner.
 - [x] Before 17: the meaning-search catalogue at half precision, fingerprints kept full (2026-12-30: migration 0036; 317 MB → 105 MB, recall measured against the exact answer as good as before; `pnpm library vector-eval`; local Postgres memory tuned; 2 new tests)
 - [x] Before 17: spending limits on loads (`--max-usd`, `--max-voyage-tokens`), the opinion check as a batch (`opinions --batch`), `finish --all` newest first (2026-12-30; 4 new tests)
 - [x] 17a. Download and split 2018–2023 and 2025–2026 (2026-12-30: 6,158 judgments, US$0; 2 missing on the mirror; fixes: per-request Voyage cap, control characters, stored paragraph key (migration 0037))
-- [ ] 17b. Index with Voyage: first account (31M tokens, newest first), then the second (50M); about 5.5M short (half of 2018)
-- [ ] 17c. (Owner's go-ahead) Claude: labels and opinion checks by batch, newest first, within US$7
-- [ ] 17. Load every digital year of eSCR, 2018–2026 (about 6,200 judgments beyond 2024; about US$12, 3–4 hours at 8 at a time): the base the citation map is built from
-- [ ] After 17: run `pnpm library vector-eval` again (the catalogue at about 275,000 paragraphs)
+- [x] 17b. Index with Voyage (2026-12-30: first account 30.94M tokens, second 49.01M; all 6,164 judgments indexed, all of 2018 included; US$0)
+- [x] 17c. Claude by batch (2026-12-30, owner's US$7.50: US$7.23; opinions 5,858 confirmed, 108 flagged; labels for about 160,000 paragraphs, 18% still not sure)
+- [x] 17. Load every digital year of eSCR, 2018–2026 (2026-12-30: 7,021 judgments in the library, 260,092 units, 3.2 GB) (about 6,200 judgments beyond 2024; about US$12, 3–4 hours at 8 at a time): the base the citation map is built from
+- [ ] (Library editor) 352 opinion checks, 284 catalogue disagreements, 88 possible duplicates, 12 scans from steps 14–17
+- [x] After 17: run `pnpm library vector-eval` again (2026-12-30, 260,082 paragraphs: real questions' top 10 97.1%, top 50 94.2%; about 0.1–0.2 s a search on this Mac)
 - [ ] 18. Citation map: who cites whom (the reports' front matter first, then citations in the text) and which Article each judgment applies
 - [ ] 19. Follow the citations back: load the most-cited older judgments (scans: Indian Kanoon's text in use, the official scan kept beside it as a check), repeat until new loads find few new cited cases
 - [ ] 20. Overruled / followed / distinguished status of each cited case, expert-confirmed (never present overruled law as current)

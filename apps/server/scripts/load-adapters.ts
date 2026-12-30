@@ -234,7 +234,7 @@ export function loadAdapters(
           };
         return {
           outcome: 'submitted',
-          detail: `sent ${r.paragraphs} "not sure" paragraph(s) of ${r.sources} judgment(s) in ${r.requests} request(s), batch ${r.batchId}; run \`pnpm library batches\` to apply the answers (usually within an hour, at most 24)`,
+          detail: `sent ${r.paragraphs} "not sure" paragraph(s) of ${r.sources} judgment(s) in ${r.requests} request(s), ${r.batchIds.length === 1 ? `batch ${r.batchId}` : `${r.batchIds.length} batches (${r.batchIds.join(', ')})`}; run \`pnpm library batches\` to apply the answers (usually within an hour, at most 24)`,
         };
       },
     }),

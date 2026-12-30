@@ -17,8 +17,17 @@ import { LABEL_BATCH_CHARS, Labels, batchByChars, labelContext, labelTask } from
 type Db = pg.Pool | pg.PoolClient;
 const PROMPT = PROMPTS['labeller.roles'];
 
+/**
+ * One batch holds at most this many characters of tasks. The API takes 256 MB a batch, but an 80 MB upload of the
+ * 2018-2026 labels timed out on the client ("Request timed out"; Anthropic had not created it), so a large load is
+ * sent as several smaller batches, each applied on its own.
+ */
+export const BATCH_CHARS = 25_000_000;
+
 export interface SubmitResult {
+  /** The first batch sent (null when nothing was), and every batch when the load needed several. */
   batchId: string | null;
+  batchIds: string[];
   paragraphs: number;
   requests: number;
   sources: number;
@@ -50,7 +59,7 @@ export async function submitLabelBatch(
       [opts.sourceIds ?? null, PROMPT.id, PROMPT.version, !!opts.again],
     )
   ).rows;
-  if (!paras.length) return { batchId: null, paragraphs: 0, requests: 0, sources: 0 };
+  if (!paras.length) return { batchId: null, batchIds: [], paragraphs: 0, requests: 0, sources: 0 };
   // One request per source's group of paragraphs, so an answer never mixes judgments.
   const bySource = new Map<string, typeof paras>();
   for (const p of paras) bySource.set(p.source_id, [...(bySource.get(p.source_id) ?? []), p]);
@@ -69,23 +78,46 @@ export async function submitLabelBatch(
   }
   const items = groups.map((g, i) => ({
     customId: `lbl-${i + 1}`,
+    refs: g.ids,
     request: { prompt: PROMPT, schema: Labels, task: g.task },
   }));
-  const sent = await gateway.submit(items);
-  const batch = (
-    await db.query<{ id: string }>(
-      `insert into ai_batches (provider, external_id, prompt_id, prompt_version, model, requests, load_run_id)
-       values ('anthropic', $1, $2, $3, $4, $5, $6) returning id`,
-      [sent.id, PROMPT.id, PROMPT.version, sent.model, items.length, opts.loadRunId ?? null],
-    )
-  ).rows[0]!;
-  await db.query(
-    `insert into ai_batch_items (batch_id, custom_id, refs)
-     select $1, x.custom_id, array(select jsonb_array_elements_text(x.refs)::uuid)
-       from jsonb_to_recordset($2::jsonb) as x(custom_id text, refs jsonb)`,
-    [batch.id, JSON.stringify(items.map((it, i) => ({ custom_id: it.customId, refs: groups[i]!.ids })))],
-  );
-  return { batchId: batch.id, paragraphs: paras.length, requests: items.length, sources: bySource.size };
+  // Split by size (BATCH_CHARS); each part is its own batch, logbook row and set of answers.
+  const parts: (typeof items)[] = [];
+  let size = Infinity;
+  for (const it of items) {
+    const n = PROMPT.system.length + it.request.task.length;
+    if (size + n > BATCH_CHARS) {
+      parts.push([]);
+      size = 0;
+    }
+    parts.at(-1)!.push(it);
+    size += n;
+  }
+  const batchIds: string[] = [];
+  for (const part of parts) {
+    const sent = await gateway.submit(part.map(({ customId, request }) => ({ customId, request })));
+    const batch = (
+      await db.query<{ id: string }>(
+        `insert into ai_batches (provider, external_id, prompt_id, prompt_version, model, requests, load_run_id)
+         values ('anthropic', $1, $2, $3, $4, $5, $6) returning id`,
+        [sent.id, PROMPT.id, PROMPT.version, sent.model, part.length, opts.loadRunId ?? null],
+      )
+    ).rows[0]!;
+    await db.query(
+      `insert into ai_batch_items (batch_id, custom_id, refs)
+       select $1, x.custom_id, array(select jsonb_array_elements_text(x.refs)::uuid)
+         from jsonb_to_recordset($2::jsonb) as x(custom_id text, refs jsonb)`,
+      [batch.id, JSON.stringify(part.map((it) => ({ custom_id: it.customId, refs: it.refs })))],
+    );
+    batchIds.push(batch.id);
+  }
+  return {
+    batchId: batchIds[0] ?? null,
+    batchIds,
+    paragraphs: paras.length,
+    requests: items.length,
+    sources: bySource.size,
+  };
 }
 
 export interface CollectResult {
