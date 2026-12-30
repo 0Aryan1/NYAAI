@@ -246,14 +246,14 @@ See [BRD §12](specs/BRD.md). Copy items here as they become actionable.
 - [x] Health check fix (2026-12-28): Docker checks `/api/v1/health/live` (no database), `deploy.sh` runs the full `/api/v1/health` once at the end, so Neon can sleep (it was paused when the free compute-hours ran out; see memory.md)
 - [ ] Resume the pilot: Neon upgraded or reset on 2027-01-01, then `deploy.sh` on the server; sign-in checked
 - [ ] (Owner) Send each permission's exact credit wording and the letter's date: Law Commission, CLPR (Debates), IBBI, and each journal by name (permission granted to CNLU, recorded 2026-12-29; then `pnpm library terms --grant <key> --credit "…" --ref "…"`)
-- [ ] (Owner) Read the terms of India Code, the Legislative Department and Indian Kanoon's API, and record them (`pnpm library terms`)
+- [x] (Owner) Read the terms of India Code, the Legislative Department and Indian Kanoon's API, and record them (2026-12-30: migration 0035; India Code and the Legislative Department: reuse with credit, no permission needed; Kanoon: used through its paid API, its terms on keeping texts not read, so its texts stay provisional)
 - [x] Find why `gaps.test.ts` failed once in seven full test runs (2026-12-29: a random tag read as the Act's year; fixed in step 9)
 - [x] Find why `gaps.test.ts` ("one case, one source … a maybe is asked") failed once in about ten full test runs on 2026-12-29 (2026-12-30: it looked for its judgment on the first page of a list sorted by title; it now searches by its tag) after the step 9 fix (not reproduced in nine more runs; it calls the lookup directly, not code step 12 changed)
 - [ ] After resuming: run `pnpm library:copy` again, so the pilot receives the official copies it never got (see memory.md, 2026-12-29)
 - [ ] Uptime alert on `https://<API_HOST>/api/v1/health/live` (a free monitor, email on failure)
 - [x] After go-live: `PROXY_SECRET` replaced (2026-12-02; Pages and Caddy); Redis Cloud's allow list and TLS need a paid plan, accepted for the pilot
 
-## Library plan (2026-12-28: Company Law + Constitutional Law, research first; see memory.md)
+## Library plan (2026-12-28: research first; 2026-12-30: Constitutional Law first, any topic, no syllabus; Company Law later; see memory.md)
 
 Agreed order. After every step the updated plan is shown to the owner.
 
@@ -283,11 +283,13 @@ Agreed order. After every step the updated plan is shown to the owner.
 - [ ] (Library editor) Check the 48 judgments flagged "Check who wrote which opinion" (every judgment where no majority was read is among them, Electoral Bonds and Davinder Singh included)
 - [ ] (Library editor) Check the labels of a sample of 2024 judgments (about 10), to measure label accuracy on new material
 - [x] Watch `research.test.ts` ("the run plans, gathers, writes …"): failed once in a full run on 2026-12-30 (13 s, the first full run with the 2024 library), then passed 3 times alone and in the next full run; the error was not captured (2026-12-30: the cause was the shared dev library answering too; the test now checks only lines resting on its own sources)
-- [ ] 16. (Owner) Decide whether to go ahead
-- [ ] 17. Stage 3: law versions with in-force dates; load the Company Law Acts
-- [ ] 18. New source types: Debates, Law Commission and committee reports
-- [ ] 19. Citation map (which case cites which, and how), expert-confirmed
-- [ ] 20. Subject completeness screen
-- [ ] 21. Full eSCR load (~35,000) and a bigger database (budget)
-- [ ] 22. Stage 4: copy a chosen slice to Neon; pilot site back online (Neon resumed); then `pnpm library identifiers --acts` against the pilot, since `library:copy` does not update rows it already has
-- [ ] 23. Stage 5: rebuild the research engine on the new library
+- [x] 16. (Owner) Decide whether to go ahead (2026-12-30: yes, re-planned: the goal is research on any topic in Constitutional Law, so which cases matter is worked out from citations, not a syllabus or a list; loading every digital year is part of that method, so option C in effect)
+- [ ] 17. Load every digital year of eSCR, 2018–2026 (about 6,200 judgments beyond 2024; about US$12, 3–4 hours at 8 at a time): the base the citation map is built from
+- [ ] 18. Citation map: who cites whom (the reports' front matter first, then citations in the text) and which Article each judgment applies
+- [ ] 19. Follow the citations back: load the most-cited older judgments (scans: Indian Kanoon's text in use, the official scan kept beside it as a check), repeat until new loads find few new cited cases
+- [ ] 20. Overruled / followed / distinguished status of each cited case, expert-confirmed (never present overruled law as current)
+- [ ] 21. The Constitution's history: each Article's wording with the dates it applied, from the Amendment Acts (Legislative Department, reuse with credit)
+- [ ] 22. Constituent Assembly Debates (CLPR: permission granted, credit wording pending)
+- [ ] 23. Completeness screen by Article (what the library holds on each, what is missing); test set of Constitutional Law questions with checked answers; rebuild the research engine and measure it against the test set
+- [ ] 24. Stage 4: copy the library to Neon; pilot site back online (Neon resumed; paid plan likely)
+- [ ] Later (owner's order: Constitutional Law first): Company Law: the Companies Act 2013 and related Acts (India Code), MCA Rules, NCLT and NCLAT, IBBI, SEBI
