@@ -125,6 +125,49 @@ describe.skipIf(!dbReady)('the logbook of loads (integration)', () => {
     expect(row).toMatchObject({ adapter, status: 'partial', costMicroUsd: 1234, startedBy: 'cli' });
   });
 
+  it('runs items side by side when asked (each still its own row), and still stops on failures in a row', async () => {
+    const wide = new pg.Pool({ connectionString: urls.library, max: 4 });
+    try {
+      let now = 0;
+      let most = 0;
+      const handler: ItemHandler<{ n: number }> = async ({ n }) => {
+        now++;
+        most = Math.max(most, now);
+        await new Promise((r) => setTimeout(r, 40));
+        now--;
+        return { outcome: `n${n}` };
+      };
+      const s = await runLoad(
+        wide,
+        { adapter, version: '1' },
+        [1, 2, 3, 4, 5, 6, 7].map((n) => ({ key: `p:${n}`, input: { n } })),
+        handler,
+        { usage, parallel: 3 },
+      );
+      expect(s.status).toBe('done');
+      expect(s.counts).toMatchObject({ items: 7, done: 7 });
+      expect(most).toBe(3);
+
+      // Every item fails the same way: the run stops; at most the items already started finish.
+      const failing: ItemHandler<{ n: number }> = async () => {
+        await new Promise((r) => setTimeout(r, 10));
+        throw Object.assign(new Error('no credits'), { code: 'NO_CREDITS' });
+      };
+      const f = await runLoad(
+        wide,
+        { adapter, version: '1' },
+        Array.from({ length: 20 }, (_, i) => ({ key: `f:${i}`, input: { n: i } })),
+        failing,
+        { usage, parallel: 3, stopAfter: 4 },
+      );
+      expect(f.note).toMatch(/Stopped after/);
+      expect(f.counts.failed).toBeLessThanOrEqual(4 + 2);
+      expect(f.counts.pending).toBeGreaterThanOrEqual(20 - 6);
+    } finally {
+      await wide.end();
+    }
+  });
+
   it('stops after failures in a row with the same error, and a retry loads only what is left', async () => {
     let credits = false;
     const handler: ItemHandler<{ n: number }> = async ({ n }) => {

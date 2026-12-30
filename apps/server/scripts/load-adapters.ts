@@ -49,6 +49,7 @@ import { AlreadyHeldError, ingestKanoonJudgment } from '../src/services/ingest/k
 import { loadIndiaCodeAct } from '../src/services/ingest/india-code.ts';
 import { ingestSource } from '../src/services/ingest/source.ts';
 import { submitLabelBatch } from '../src/services/ingest/batch-label.ts';
+import { checkOpinions } from '../src/services/ingest/opinions.ts';
 
 /** A course pack: the Acts and leading cases a course needs, listed by a person (reviewed by the library editor). */
 export const PackAct = z.object({
@@ -206,18 +207,22 @@ export function loadAdapters(
      */
     relabel_batch: def({
       version: '1',
-      handler: async ({ sourceIds }: { sourceIds: string[] | null }, ctx) => {
+      handler: async ({ sourceIds, again }: { sourceIds: string[] | null; again?: boolean }, ctx) => {
         const batches = batchGatewayFrom(config);
         if (!batches)
           throw Object.assign(new Error('Needs ANTHROPIC_API_KEY (with credits): it asks the labeller'), {
             code: 'NO_KEY',
           });
-        const r = await submitLabelBatch(library, batches, { sourceIds: sourceIds ?? undefined, loadRunId: ctx.runId });
+        const r = await submitLabelBatch(library, batches, {
+          sourceIds: sourceIds ?? undefined,
+          loadRunId: ctx.runId,
+          again: !!again,
+        });
         if (!r.batchId)
           return {
             outcome: 'nothing_to_send',
             skipped: true,
-            detail: 'no "not sure" paragraphs outside a batch already waiting',
+            detail: 'no "not sure" paragraphs this labeller has not already been asked about (--again asks again)',
           };
         return {
           outcome: 'submitted',
@@ -361,6 +366,27 @@ export function loadAdapters(
       },
     }),
 
+    /**
+     * Who wrote which opinion, checked (migration 0034). A judgment loaded before the Bench was kept gets it from its
+     * stored copy (nothing fetched). Free unless `ask`: the self-checks run, and a judgment with more than one judge
+     * stays pending until the labeller's own reading is asked for (`ask`) or one already kept for the same text exists.
+     */
+    opinions: def({
+      version: '1',
+      handler: async ({ sourceId, ask }: { sourceId: string; ask?: boolean }, ctx) => {
+        const filled = await fillBench(sourceId);
+        const r = await checkOpinions(sourceId, { library, gateway: ask ? needGateway() : null, usage: ctx.usage });
+        if (r.status === 'not_a_judgment') return { outcome: r.status, skipped: true };
+        return {
+          outcome: r.status,
+          sourceIds: [sourceId],
+          detail: [filled && `Bench read from the stored copy (${filled})`, r.asked && 'labeller asked', ...r.problems]
+            .filter(Boolean)
+            .join('; '),
+        };
+      },
+    }),
+
     /** A Kanoon copy of a Supreme Court judgment replaced by (or kept beside) the official report. */
     official: def({
       version: '1',
@@ -487,6 +513,45 @@ export function loadAdapters(
         input.kind === 'act' ? packAct(PackAct.parse(input.act), ctx) : packCase(PackCase.parse(input.case), ctx),
     }),
   };
+
+  /**
+   * A judgment loaded before migration 0034 kept no Bench: read it from the stored copy the same way a load does
+   * (Kanoon JSON or PDF; nothing fetched). Returns how many judges were found, or null when nothing was filled.
+   */
+  async function fillBench(sourceId: string): Promise<number | null> {
+    const src = (
+      await library.query<{
+        bench: string[] | null;
+        type: string;
+        origin: string;
+        storage_key: string | null;
+        title: string;
+        court: string | null;
+        decided: string | null;
+      }>(
+        `select bench, type, origin, storage_key, title, court, to_char(decided_on, 'YYYY-MM-DD') as decided
+           from sources where id = $1`,
+        [sourceId],
+      )
+    ).rows[0];
+    if (!src) throw new Error(`source ${sourceId} not found`);
+    if (src.bench?.length || src.type !== 'judgment' || !src.storage_key) return null;
+    let bench: string[];
+    if (src.origin === 'indian_kanoon')
+      bench = kanoonToJudgment(
+        JSON.parse(new TextDecoder().decode(await storage.get(src.storage_key))) as KanoonDoc,
+      ).bench;
+    else if (src.storage_key.endsWith('.pdf'))
+      bench = pdfToJudgment(await pdfLines(await storage.get(src.storage_key)), {
+        caseName: src.title,
+        decidedOn: src.decided,
+        court: src.court,
+      }).bench;
+    else return null;
+    if (!bench.length) return null;
+    await library.query('update sources set bench = $2 where id = $1 and bench is null', [sourceId, bench]);
+    return bench.length;
+  }
 
   /**
    * The judgment this catalogue entry names, if the library has it: the same file, or the same Supreme Court Reports

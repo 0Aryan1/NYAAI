@@ -44,8 +44,9 @@ export const libraryApi = {
   reviewJudgments: (p: { tab: JudgmentTab; q?: string; cursor?: string | null; limit?: number }) =>
     call('GET', withQuery('/library/judgments', p), { parse: (v) => ReviewJudgmentList.parse(v) }),
   reviewJudgment: (id: string) => call('GET', `/library/judgments/${id}`, { parse: (v) => ReviewJudgment.parse(v) }),
-  setParagraphRole: (chunkId: string, role: ParaRole) =>
-    call<void>('PATCH', `/library/paragraphs/${chunkId}`, { body: { role } }),
+  /** Her label for a paragraph; with `opinion`, also whose opinion it is (the reading, confirmed by her check). */
+  setParagraphRole: (chunkId: string, role: ParaRole, opinion?: string) =>
+    call<void>('PATCH', `/library/paragraphs/${chunkId}`, { body: opinion ? { role, opinion } : { role } }),
   rolesChecked: (id: string) => call<void>('POST', `/library/judgments/${id}/roles-checked`),
   approveJudgment: (id: string) => call<void>('POST', `/library/judgments/${id}/approve`),
   sameCase: ({ id, same }: { id: string; same: boolean }) =>

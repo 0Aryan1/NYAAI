@@ -28,6 +28,7 @@ import { skipOptionalStep } from '../../jobs/deadline.ts';
 import type { UsageSink } from '../usage/index.ts';
 import { checkDuplicates } from './duplicates.ts';
 import { assignIdentifiers } from './identifiers.ts';
+import { checkOpinions } from './opinions.ts';
 
 const OFFICIAL = new Set(['india_code', 'egazette', 'court_site', 'admin']);
 export const LABEL_BATCH_CHARS = 24_000;
@@ -163,6 +164,15 @@ export async function finishSource(sourceId: string, deps: FinishDeps): Promise<
       embedded++;
     }
   }
+
+  // Who wrote which opinion (migration 0034): self-checks, then the labeller's own reading when more than one judge
+  // sat. Until both agree no paragraph counts as the majority; a failure here never fails the load.
+  if (src.type === 'judgment')
+    try {
+      await checkOpinions(sourceId, { library, gateway: deps.gateway, usage: deps.usage });
+    } catch (err) {
+      skipOptionalStep('Checking who wrote which opinion', err);
+    }
 
   // 7. Gate.
   // A scan (reading errors) or a citation the catalogue and the document disagree on (step 13) waits for the editor.
@@ -301,7 +311,8 @@ export async function labelContext(
   const s = (await db.query<{ title: string }>('select title from sources where id = $1', [sourceId])).rows[0];
   const rows = (
     await db.query<{ id: string; para_no: string | null; opinion: string | null }>(
-      "select id, para_no, opinion from chunks where source_id = $1 and kind <> 'headnote' order by seq",
+      // The reader's opinion (migration 0034): the stored one is 'unknown' until confirmed, but it is still the best hint.
+      "select id, para_no, coalesce(read_opinion, opinion) as opinion from chunks where source_id = $1 and kind <> 'headnote' order by seq",
       [sourceId],
     )
   ).rows;

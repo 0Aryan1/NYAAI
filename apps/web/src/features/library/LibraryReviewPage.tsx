@@ -123,7 +123,8 @@ export function LibraryReviewPage() {
   const refresh = () => void qc.invalidateQueries({ queryKey: queryKeys.reviewAll });
   const restore = useMutation({ mutationFn: api.restoreSource, onSuccess: refresh });
   const setRole = useMutation({
-    mutationFn: ({ chunkId, role }: { chunkId: string; role: ParaRole }) => api.setParagraphRole(chunkId, role),
+    mutationFn: ({ chunkId, role, opinion }: { chunkId: string; role: ParaRole; opinion?: string }) =>
+      api.setParagraphRole(chunkId, role, opinion),
     onSuccess: refresh,
   });
   const checked = useMutation({ mutationFn: api.rolesChecked, onSuccess: refresh });
@@ -408,6 +409,32 @@ export function LibraryReviewPage() {
               </section>
             )}
 
+            {j.opinionsCheck.status !== null && j.opinionsCheck.status !== 'confirmed' && (
+              <section
+                aria-labelledby="opinions"
+                className="rounded-card border border-flag-yellow bg-flag-yellow-bg p-5"
+              >
+                <h3 id="opinions" className="font-semibold">
+                  Check who wrote which opinion
+                </h3>
+                <p className="mt-1 max-w-prose text-sm">
+                  {j.opinionsCheck.status === 'flagged'
+                    ? 'The app’s reading of the opinions failed a check, or a second reading disagreed with it.'
+                    : 'The app’s reading of the opinions has not yet been checked by a second reading.'}{' '}
+                  Until it is confirmed, no paragraph of this judgment counts as the majority’s, so a slide cannot say
+                  “the court held” from it. Each paragraph below shows the opinion it was read as, and its judge.
+                  Correct any that are wrong in its menu; marking the labels checked confirms them.
+                </p>
+                {j.opinionsCheck.problems.length > 0 && (
+                  <ul className="mt-3 list-disc space-y-1 pl-5 text-sm">
+                    {j.opinionsCheck.problems.map((p) => (
+                      <li key={p}>{p}</li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            )}
+
             <ErrorText
               error={setRole.error ?? checked.error ?? approve.error ?? sameCase.error ?? restore.error}
               fallback="That was not saved. Try again."
@@ -542,10 +569,31 @@ export function LibraryReviewPage() {
                       </span>
                       {p.kind !== 'headnote' && (
                         <>
-                          <Pill tone={p.opinion === 'majority' ? 'neutral' : 'yellow'}>
-                            {OPINION_LABELS[p.opinion ?? 'unknown'] ?? p.opinion}
-                            {p.judge ? ` · ${p.judge}` : ''}
-                          </Pill>
+                          <label className="inline-flex items-center gap-1">
+                            <span className="sr-only">Opinion of paragraph {p.paraNo}</span>
+                            <select
+                              value={p.opinion ?? 'unknown'}
+                              onChange={(e) =>
+                                setRole.mutate({
+                                  chunkId: p.chunkId,
+                                  role: (p.role ?? 'unknown') as ParaRole,
+                                  opinion: e.target.value,
+                                })
+                              }
+                              disabled={setRole.isPending}
+                              className={cn(
+                                'rounded-control border border-border px-2 py-1 text-xs',
+                                p.opinion === 'majority' ? 'bg-bg' : 'bg-flag-yellow-bg',
+                              )}
+                            >
+                              {Object.entries(OPINION_LABELS).map(([k, label]) => (
+                                <option key={k} value={k}>
+                                  {label}
+                                </option>
+                              ))}
+                            </select>
+                            {p.judge && <span className="text-muted">{p.judge}</span>}
+                          </label>
                           <label className="ml-auto inline-flex items-center gap-2">
                             <span className="sr-only">Role of paragraph {p.paraNo}</span>
                             {p.role === 'unknown' && (

@@ -14,6 +14,7 @@ export * from './coverage.ts';
 export * from './pdf-judgment.ts';
 export * from './compare.ts';
 export * from './escr.ts';
+export * from './opinions.ts';
 export * from './course.ts';
 export * from './standing.ts';
 export * from './same-case.ts';

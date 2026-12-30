@@ -24,21 +24,30 @@ export interface SubmitResult {
   sources: number;
 }
 
-/** Sends every "not sure" paragraph of these judgments (or all judgments) that is not already waiting in a batch. */
+/**
+ * Sends every "not sure" paragraph of these judgments (or all judgments) that is not already waiting in a batch and
+ * that this version of the labeller has not already answered "not sure" (asking the same question again rarely
+ * changes the answer; step 14 re-sent 5,045 such paragraphs). `again` sends those too. A new prompt version asks
+ * about them anew by itself.
+ */
 export async function submitLabelBatch(
   db: Db,
   gateway: BatchGateway,
-  opts: { sourceIds?: string[]; loadRunId?: string } = {},
+  opts: { sourceIds?: string[]; loadRunId?: string; again?: boolean } = {},
 ): Promise<SubmitResult> {
   const paras = (
     await db.query<{ id: string; text: string; source_id: string }>(
-      `select c.id, c.text, c.source_id from chunks c join sources s on s.id = c.source_id
+      `with asked as (
+         select distinct unnest(i.refs) as id from ai_batch_items i join ai_batches b on b.id = i.batch_id
+          where (b.status = 'submitted' and i.status = 'pending')
+             or (i.status = 'applied' and b.prompt_id = $2 and b.prompt_version = $3 and not $4))
+       select c.id, c.text, c.source_id from chunks c join sources s on s.id = c.source_id
         where s.type = 'judgment' and s.status <> 'retired' and not s.roles_sampled
           and c.kind <> 'headnote' and c.para_role = 'unknown' and c.status <> 'retired'
           and ($1::uuid[] is null or s.id = any($1::uuid[]))
-          and not exists (select 1 from ai_batch_items i where i.status = 'pending' and c.id = any(i.refs))
+          and not exists (select 1 from asked a where a.id = c.id)
         order by s.created_at, c.seq`,
-      [opts.sourceIds ?? null],
+      [opts.sourceIds ?? null, PROMPT.id, PROMPT.version, !!opts.again],
     )
   ).rows;
   if (!paras.length) return { batchId: null, paragraphs: 0, requests: 0, sources: 0 };

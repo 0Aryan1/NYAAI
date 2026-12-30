@@ -255,7 +255,13 @@ describe.skipIf(!up)('quick Research (integration)', () => {
     const brief = view.brief;
     expect(brief.shortAnswer.length).toBe(1);
     // Every brief line quotes its evidence and passes the checks (an unconfirmed case is grey, never yellow).
-    for (const l of [...brief.shortAnswer, ...brief.keyPoints]) expect(l.flag).not.toBe('yellow');
+    // Only lines resting on this test's own sources: the shared dev library also answers, and its judgments' flags
+    // depend on their checks (an unconfirmed opinion is rightly yellow under C7), not on this code.
+    const own = [...brief.shortAnswer, ...brief.keyPoints].filter((l: { sources: { label: string }[] }) =>
+      l.sources.every((x) => x.label.includes(w)),
+    );
+    expect(own.length).toBeGreaterThan(0);
+    for (const l of own) expect(l.flag).not.toBe('yellow');
     // The evidence table: the Act in force, the 2021 case "Status not verified", the 1988 case left out (years from 2000).
     const titles = brief.evidence.map((e: { header: string }) => e.header).join(' | ');
     expect(titles).toContain('s. 9 Otter rivers');

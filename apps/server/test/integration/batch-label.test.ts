@@ -155,6 +155,15 @@ describe.skipIf(!dbReady)('the labeller as a batch (integration)', () => {
         .rows,
     ).toEqual([{ status: 'applied', cost: 40 }]);
 
+    // The paragraph the labeller left "not sure" is not sent again by the same labeller, unless asked to.
+    expect(await submitLabelBatch(library, fakeBatches().gateway, { sourceIds: [a] })).toMatchObject({
+      batchId: null,
+      paragraphs: 0,
+    });
+    expect(await submitLabelBatch(library, fakeBatches().gateway, { sourceIds: [a], again: true })).toMatchObject({
+      paragraphs: 1,
+    });
+
     // Collecting again finds nothing waiting for this batch.
     expect(
       (await collectBatches(library, f.gateway, async () => {}, { batchIds: [sent.batchId!] })).some(

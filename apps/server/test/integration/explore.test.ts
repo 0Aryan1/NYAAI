@@ -248,9 +248,12 @@ describe.skipIf(!up)('Explore (integration)', () => {
     ).body;
     expect(r.outcome).not.toBe('not_found');
     expect(r.lines.length).toBeGreaterThan(0);
-    // Supported everywhere; a judgment no expert has confirmed yet is grey ("Status not verified"), never yellow.
+    // Supported everywhere; a judgment no expert has confirmed yet is grey ("Status not verified"), never yellow. Only
+    // lines resting on this test's own sources: the shared dev library's judgments carry their own checks' flags.
+    const own = r.lines.filter((l: { sources: { label: string }[] }) => l.sources.every((x) => x.label.includes(w)));
+    expect(own.length).toBeGreaterThan(0);
     expect(
-      r.lines.every((l: { status: string; flag: string | null }) => l.status === 'supported' && l.flag !== 'yellow'),
+      own.every((l: { status: string; flag: string | null }) => l.status === 'supported' && l.flag !== 'yellow'),
     ).toBe(true);
     expect(
       r.lines.find((l: { sources: { label: string }[] }) => l.sources.some((x) => x.label.startsWith('s. 7'))),

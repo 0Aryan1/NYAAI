@@ -76,16 +76,19 @@ describe.skipIf(!up)('library editor review (integration)', () => {
     }
     const g = await sharedLibraryId(owner);
     await owner.query(
-      `insert into sources (id, college_id, visibility, type, origin, title, court, decided_on, url, content_hash, status)
-       values ($1, $2, 'shared', 'judgment', 'indian_kanoon', $3, 'Supreme Court of India', '1999-01-01', 'https://indiankanoon.org/doc/1/', $4, 'provisional')`,
+      `insert into sources (id, college_id, visibility, type, origin, title, court, decided_on, url, content_hash, status,
+                            opinions_check, opinions_note)
+       values ($1, $2, 'shared', 'judgment', 'indian_kanoon', $3, 'Supreme Court of India', '1999-01-01', 'https://indiankanoon.org/doc/1/', $4, 'provisional',
+               'flagged', '{"problems": ["the second reading differs"]}')`,
       [source, g, `Review Test v. Library ${tag}`, `rv-${tag}`],
     );
     for (const [i, role] of ['arguments', 'unknown'].entries()) {
       paras.push(
         (
           await owner.query<{ id: string }>(
-            `insert into chunks (college_id, visibility, source_id, seq, kind, para_no, opinion, para_role, source_type, text, content_hash, status)
-             values ($1, 'shared', $2, $3, 'paragraph', $4, 'majority', $5, 'judgment', $6, $7, 'provisional') returning id`,
+            // Opinions not yet confirmed (migration 0034): read as the majority, stored as unknown.
+            `insert into chunks (college_id, visibility, source_id, seq, kind, para_no, opinion, read_opinion, para_role, source_type, text, content_hash, status)
+             values ($1, 'shared', $2, $3, 'paragraph', $4, 'unknown', 'majority', $5, 'judgment', $6, $7, 'provisional') returning id`,
             [g, source, i + 1, String(i + 1), role, `Paragraph ${i + 1} of the review test.`, `rvc-${tag}-${i}`],
           )
         ).rows[0]!.id,
@@ -146,16 +149,27 @@ describe.skipIf(!up)('library editor review (integration)', () => {
       paragraphs: 2,
     });
 
+    const before = (await ed.agent.get(`/api/v1/library/judgments/${source}`).expect(200)).body;
+    expect(before.opinionsCheck).toEqual({ status: 'flagged', problems: ['the second reading differs'] });
+    expect(before.paragraphs.map((p: { opinion: string }) => p.opinion)).toEqual(['majority', 'majority']);
+
     await ed.agent
       .patch(`/api/v1/library/paragraphs/${paras[1]}`)
       .set('x-csrf-token', ed.csrf)
-      .send({ role: 'holding' })
+      .send({ role: 'holding', opinion: 'dissent' })
       .expect(204);
+    const opinions = async () =>
+      (await owner.query('select opinion from chunks where source_id = $1 order by seq', [source])).rows.map(
+        (r: { opinion: string }) => r.opinion,
+      );
+    // Her correction is the reading; nothing counts until the judgment's opinions are confirmed.
+    expect(await opinions()).toEqual(['unknown', 'unknown']);
     await ed.agent.post(`/api/v1/library/judgments/${source}/roles-checked`).set('x-csrf-token', ed.csrf).expect(204);
+    expect(await opinions()).toEqual(['majority', 'dissent']);
     await ed.agent.post(`/api/v1/library/judgments/${source}/approve`).set('x-csrf-token', ed.csrf).expect(204);
 
     const j = (await ed.agent.get(`/api/v1/library/judgments/${source}`).expect(200)).body;
-    expect(j).toMatchObject({ rolesChecked: true, status: 'live' });
+    expect(j).toMatchObject({ rolesChecked: true, status: 'live', opinionsCheck: { status: 'confirmed' } });
     expect(j.paragraphs.map((p: { role: string }) => p.role)).toEqual(['arguments', 'holding']);
     const db = await owner.query('select kind, state from review_queue where ref_id = $1 order by kind', [source]);
     expect(db.rows).toEqual([

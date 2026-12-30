@@ -212,6 +212,11 @@ export async function loadJudgmentPdf(
       );
       await writeChunks(client, sourceId, split.chunks, [], input.decidedOn, court);
     }
+    // The Bench as printed: the trusted list every opinion's author is checked against (migration 0034).
+    await client.query('update sources set bench = $2 where id = $1', [
+      sourceId,
+      input.bench.length ? input.bench : null,
+    ]);
     await copyRow(client, sourceId, true, agreement);
     await client.query('commit');
   } catch (err) {
@@ -320,7 +325,7 @@ async function writeChunks(
       await client.query(
         `update chunks set seq = $2, kind = $3, header = $4, para_no = $5, para_no_source = $6, page_no = $7, opinion = $8, judge = $9,
                 para_role = $10, court = $11, court_level = $12, decided_on = $13, text = $14, content_hash = $15, status = 'processing',
-                rule_role = $16,
+                rule_role = $16, read_opinion = $8,
                 embedding = case when text = $14 and header is not distinct from $4 then embedding end,
                 embed_model = case when text = $14 and header is not distinct from $4 then embed_model end
           where id = $1`,
@@ -329,8 +334,9 @@ async function writeChunks(
     } else {
       await client.query(
         `insert into chunks (college_id, owner_id, visibility, source_id, seq, kind, header, para_no, para_no_source, page_no,
-                             opinion, judge, para_role, court, court_level, decided_on, source_type, text, content_hash, status, rule_role)
-         values (global_college(), null, 'shared', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'judgment', $14, $15, 'processing', $16)`,
+                             opinion, judge, para_role, court, court_level, decided_on, source_type, text, content_hash, status, rule_role,
+                             read_opinion)
+         values (global_college(), null, 'shared', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'judgment', $14, $15, 'processing', $16, $8)`,
         [sourceId, ...values],
       );
     }

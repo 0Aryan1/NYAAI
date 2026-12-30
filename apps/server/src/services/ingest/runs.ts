@@ -59,6 +59,11 @@ export interface RunOptions {
   log?: (line: string) => void;
   /** Stop after this many failures in a row with the same error code (default 5); 0 never stops. */
   stopAfter?: number;
+  /**
+   * How many items run at the same time (default 1). Loads that wait on an outside service (Voyage, a download) are
+   * faster side by side; the database pool must have at least this many connections plus one.
+   */
+  parallel?: number;
 }
 
 export type RunStatus = 'running' | 'done' | 'partial' | 'failed' | 'stopped';
@@ -187,7 +192,7 @@ async function processRun<I>(db: Db, runId: string, handler: ItemHandler<I>, opt
   const streak = { code: '', n: 0 };
   let note: string | null = null;
 
-  for (const item of items) {
+  const one = async (item: { key: string; input: I }) => {
     const itemStarted = new Date();
     await db.query("update ingest_run_items set status = 'running', started_at = $3 where run_id = $1 and key = $2", [
       runId,
@@ -229,12 +234,24 @@ async function processRun<I>(db: Db, runId: string, handler: ItemHandler<I>, opt
       streak.code = code;
     }
     await db.query('update ingest_runs set heartbeat_at = now() where id = $1', [runId]);
-    if (stopAfter > 0 && streak.n >= stopAfter) {
-      note = `Stopped after ${streak.n} failures in a row (${streak.code}); the rest were not tried. Fix the cause, then retry the run.`;
-      opts.log?.(`  ${note}`);
-      break;
+  };
+
+  // Items are taken in order by `parallel` workers (1: one at a time). Each item is still its own row, cost and
+  // result; "in a row" counts failures as they finish, and once the run stops no new item is started.
+  let next = 0;
+  let stopped = false;
+  const worker = async () => {
+    while (!stopped && next < items.length) {
+      await one(items[next++]!);
+      if (!stopped && stopAfter > 0 && streak.n >= stopAfter) {
+        stopped = true;
+        note = `Stopped after ${streak.n} failures in a row (${streak.code}); the rest were not tried. Fix the cause, then retry the run.`;
+        opts.log?.(`  ${note}`);
+      }
     }
-  }
+  };
+  const parallel = Math.max(1, Math.min(opts.parallel ?? 1, items.length || 1));
+  await Promise.all(Array.from({ length: parallel }, worker));
 
   const counts = await runCounts(db, runId);
   const status: RunStatus =

@@ -185,6 +185,14 @@ export function createFakeGateway(): Gateway {
         case 'research.gaps':
           data = { questions: [] };
           break;
+        case 'opinions.read':
+          // One opinion for the Bench, author not named: agrees with any reading that found a single majority.
+          data = {
+            opinions: [{ startsAt: 1, author: null, kind: 'majority' }],
+            noSingleMajority: false,
+            unsure: false,
+          };
+          break;
         case 'checker.support':
           data = { verdicts: items(req.task).map((id) => ({ id, reason: 'The span says this.', verdict: 'yes' })) };
           break;

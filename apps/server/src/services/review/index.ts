@@ -13,7 +13,7 @@ import type pg from 'pg';
 import { signalText, type DuplicateSignal } from '@nyaai/legal';
 import type { CaseStatus, JudgmentTab, ReviewJudgment, ReviewJudgmentList, SetCaseStatus } from '@nyaai/shared';
 import { AppError } from '../../errors.ts';
-import { approveSourceChunks, judgmentParagraphs, retireSourceChunks } from './paragraphs.ts';
+import { approveSourceChunks, confirmOpinions, judgmentParagraphs, retireSourceChunks } from './paragraphs.ts';
 import { keyColumns, keysetOf, keysetSql, type KeysetPage, type SortKey } from '../../lib/page.ts';
 
 type Status = ReviewJudgment['status'];
@@ -169,8 +169,11 @@ export async function getJudgment(c: pg.PoolClient, id: string): Promise<ReviewJ
       same_signals: DuplicateSignal[] | null;
       same_overlap: string | null;
       removed_note: string | null;
+      opinions_check: 'pending' | 'confirmed' | 'flagged' | null;
+      opinions_problems: string[] | null;
     }>(
       `select s.id, s.title, s.court, s.decided_on, s.url, s.status, s.roles_sampled, s.origin, s.citation, s.scanned, s.expires_at,
+              s.opinions_check, array(select jsonb_array_elements_text(coalesce(s.opinions_note->'problems', '[]'))) as opinions_problems,
               ${REMOVED_NOTE} as removed_note,
               m.id as same_id, m.title as same_title, m.court as same_court, m.decided_on as same_decided_on,
               p.signals as same_signals, p.overlap as same_overlap
@@ -263,6 +266,7 @@ export async function getJudgment(c: pg.PoolClient, id: string): Promise<ReviewJ
         }
       : null,
     catalogueChecks: checks,
+    opinionsCheck: { status: s.opinions_check, problems: s.opinions_problems ?? [] },
     paragraphs: paragraphs.map((p) => ({
       chunkId: p.chunkId,
       paraNo: p.paraNo,
@@ -281,6 +285,9 @@ export async function markRolesChecked(c: pg.PoolClient, id: string): Promise<vo
     id,
   ]);
   if (!s.rowCount) throw new AppError('NOT_FOUND', 'We could not find that judgment.');
+  // She saw each paragraph's opinion and judge with its label: her check is the human key for who wrote what
+  // (migration 0034), and the machine never overrides it.
+  await confirmOpinions(c, id);
   await resolveQueueItem(c, id, 'role_sample', { action: 'roles_checked' });
 }
 

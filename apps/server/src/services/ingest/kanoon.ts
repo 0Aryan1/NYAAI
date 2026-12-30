@@ -174,6 +174,11 @@ export async function ingestKanoonJudgment(
         ],
       )
     ).rows[0]!.id;
+    // The Bench as Kanoon lists it: the list every opinion's author is checked against (migration 0034).
+    await client.query('update sources set bench = $2 where id = $1', [
+      sourceId,
+      input.bench.length ? input.bench : null,
+    ]);
     await client.query('delete from chunks where source_id = $1', [sourceId]);
     // The splitter built headers from Kanoon's possibly shortened title; use the checked full name.
     const headerOf = (c: (typeof split.chunks)[number]) =>
@@ -183,8 +188,9 @@ export async function ingestKanoonJudgment(
       const header = headerOf(c);
       await client.query(
         `insert into chunks (college_id, owner_id, visibility, source_id, seq, kind, header, para_no, para_no_source, page_no,
-                             opinion, judge, para_role, court, court_level, decided_on, source_type, text, content_hash, status, rule_role)
-         values (global_college(), null, 'shared', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'judgment', $14, $15, 'processing', $16)`,
+                             opinion, judge, para_role, court, court_level, decided_on, source_type, text, content_hash, status, rule_role,
+                             read_opinion)
+         values (global_college(), null, 'shared', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'judgment', $14, $15, 'processing', $16, $8)`,
         [
           sourceId,
           c.seq,

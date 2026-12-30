@@ -3,7 +3,7 @@ import { PROMPT_IDS, PROMPTS, fence, promptKey } from './index.ts';
 
 describe('prompt registry', () => {
   it('lists the 15 model prompts from LLD §9, the unsourced-line check, the research gap check and the rerank instruction, without duplicates', () => {
-    expect(new Set(PROMPT_IDS).size).toBe(18);
+    expect(new Set(PROMPT_IDS).size).toBe(19);
   });
   it('builds a versioned key', () => {
     expect(promptKey({ id: 'writer.part', version: '1' })).toBe('writer.part@1');
@@ -11,6 +11,7 @@ describe('prompt registry', () => {
   it('tells every prompt that reads source text to treat it as data', () => {
     for (const p of [
       PROMPTS['labeller.roles'],
+      PROMPTS['opinions.read'],
       PROMPTS['extract.metadata'],
       PROMPTS['planner.lecture'],
       PROMPTS['learn.summary'],

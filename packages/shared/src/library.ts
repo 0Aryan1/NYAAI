@@ -230,6 +230,14 @@ export const ReviewJudgment = z.object({
       used: z.enum(['catalogue', 'document']),
     }),
   ),
+  /**
+   * Who wrote which opinion (migration 0034): confirmed when the self-checks and two independent readings agree, or
+   * she checked the labels; until then no paragraph counts as the majority. `problems`: what failed or differed.
+   */
+  opinionsCheck: z.object({
+    status: z.enum(['pending', 'confirmed', 'flagged']).nullable(),
+    problems: z.array(z.string()),
+  }),
   paragraphs: z.array(
     z.object({
       chunkId: z.uuid(),

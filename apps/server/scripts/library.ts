@@ -8,9 +8,11 @@
  *                                             ask the labeller again about judgment paragraphs left "not sure"
  *                                             (finished without the labeller); only labels change; skips judgments
  *                                             whose labels the editor checked. Needs the Claude key with credits
- *   pnpm library relabel (--all | --source <uuid>) --batch
+ *   pnpm library relabel (--all | --source <uuid>) --batch [--again]
  *                                             the same question as a batch (Message Batches API, half price);
- *                                             answers arrive within 24 hours. Needs the Claude key with credits
+ *                                             answers arrive within 24 hours; a paragraph this labeller version
+ *                                             already answered "not sure" is not sent again unless --again.
+ *                                             Needs the Claude key with credits
  *   pnpm library batches                      check the batches still waiting and apply the answers of those that
  *                                             ended (safe to run again)
  *   pnpm library label-eval                   score the labeller against the judgments whose labels the editor
@@ -62,11 +64,18 @@
  *                                             --finish (embeds; needs Voyage). Then: finish --all --no-label, relabel
  *                                             --all --batch, batches. Judgments already held are skipped. --dry
  *                                             downloads and checks the PDFs, writes nothing
+ *   pnpm library opinions [--source <uuid>] [--again] [--ask]
+ *                                             who wrote which opinion, checked (migration 0034): the self-checks
+ *                                             (every author on the Bench, a majority …) for judgments not yet
+ *                                             checked, free; a judgment with more than one judge stays pending (no
+ *                                             paragraph counts as the majority) until --ask has the labeller read
+ *                                             it too (one Claude call each, about US$0.0006). --again: all judgments
  *   pnpm library runs [--run <id>] [--limit 20]
  *                                             the logbook of loads (step 12): each run's adapter, status, items done,
  *                                             skipped, failed and not tried, cost, time and what it wrote; --run lists
  *                                             one run's items with their results and errors
  *   pnpm library runs --retry <id>          load the failed and unstarted items of a run again, as a new run
+ *   Loads take --parallel n (1–16, default 1): n items at a time, for loads that wait on Voyage or a download.
  *   Every command that loads or changes works (finish, relabel, kanoon, reload, resplit, official, pack, escr) records
  *   a run; a run stops after five failures in a row with the same error, leaving the rest to retry.
  *   pnpm library relink [--dry]             keep the Kanoon link of each official copy that replaced a Kanoon text
@@ -127,6 +136,9 @@ const { values } = parseArgs({
     exclude: { type: 'string', multiple: true },
     v1: { type: 'boolean' },
     rules: { type: 'boolean' },
+    again: { type: 'boolean' },
+    ask: { type: 'boolean' },
+    parallel: { type: 'string' },
     grant: { type: 'string' },
     ref: { type: 'string' },
     credit: { type: 'string' },
@@ -141,7 +153,9 @@ const { values } = parseArgs({
 
 const config = loadConfig();
 if (!config.DATABASE_URL_LIBRARY) throw new Error('DATABASE_URL_LIBRARY is not set');
-const library = createPool(config.DATABASE_URL_LIBRARY, 2);
+// --parallel n: loads run n items at a time (Voyage and downloads wait on the network), each needing a connection.
+const parallel = Math.max(1, Math.min(16, Number(values.parallel ?? 1) || 1));
+const library = createPool(config.DATABASE_URL_LIBRARY, parallel + 2);
 const usage = usageSink(library, { collegeId: 'global', ownerId: null });
 const deps = {
   library,
@@ -169,7 +183,7 @@ async function runCli(adapter: string, items: LoadItem[], args: Record<string, u
     { adapter, version: a.version, args: { ...args, versions: runVersions(config) } },
     items,
     a.handler,
-    { usage, log: (l) => console.log(l) },
+    { usage, log: (l) => console.log(l), parallel },
   );
   printSummary(s);
   return s;
@@ -239,7 +253,8 @@ try {
   } else if (command === 'relabel' && values.batch) {
     // Step 10: the same question as a batch, at half price; the answers arrive within 24 hours (`pnpm library batches`).
     const sourceIds = values.all ? null : (values.source ?? []);
-    await runCli('relabel_batch', [{ key: 'batch', input: { sourceIds } }], { all: !!values.all });
+    const again = !!values.again;
+    await runCli('relabel_batch', [{ key: 'batch', input: { sourceIds, again } }], { all: !!values.all, again });
   } else if (command === 'label-eval' && values.rules) {
     // The free wording rules against the same answer key (no AI; nothing changes).
     const r = await scoreRules(library, { exclude: values.exclude });
@@ -404,6 +419,21 @@ try {
       )
     ).rows.map((r) => r.id);
     await runCli('resplit', sourceItems(ids), {});
+  } else if (command === 'opinions') {
+    const ids = (
+      await library.query<{ id: string }>(
+        `select id from sources
+          where type = 'judgment' and status <> 'retired'
+            and ($2 or opinions_check is null or opinions_check = 'pending')
+            and ($1::uuid[] is null or id = any($1)) order by decided_on nulls last, title`,
+        [values.source?.length ? values.source : null, !!values.again],
+      )
+    ).rows.map((r) => r.id);
+    await runCli(
+      'opinions',
+      ids.map((sourceId) => ({ key: `source:${sourceId}`, input: { sourceId, ask: !!values.ask } })),
+      { ask: !!values.ask, again: !!values.again },
+    );
   } else if (command === 'official') {
     const ids = (
       await library.query<{ id: string }>(
@@ -716,7 +746,7 @@ try {
         throw new Error(
           `run ${values.retry} (${run.adapter}) was started by the worker: it retries its own jobs, and the editor can press "Load again"`,
         );
-      const s = await retryRun(library, values.retry, a.handler, { usage, log: (l) => console.log(l) });
+      const s = await retryRun(library, values.retry, a.handler, { usage, log: (l) => console.log(l), parallel });
       if (s) printSummary(s);
       else console.log('Nothing to retry: every item of that run is done or skipped.');
     } else {
@@ -765,7 +795,7 @@ try {
     }
   } else {
     console.error(
-      'Usage: pnpm library finish (--all | --source <id>) | relabel (--all | --source <id>) [--batch] | batches | label-eval [--rules] [--exclude <id>] | kanoon --tid <n> | gaps [--state …] | lookup (--question "…" [--as <email>] | --gap <id>) | pack --file <pack.json> [--only acts|cases] [--dry] | official [--source <id>] [--dry] | terms [--grant <key> --credit "…" --ref "…"] | identifiers [--source <id>] [--acts] [--dry] | duplicates [--source <id>] [--dry] | runs [--run <id>] [--retry <id>] | escr --year <yyyy> [--limit n] [--finish] [--dry]',
+      'Usage: pnpm library finish (--all | --source <id>) | relabel (--all | --source <id>) [--batch [--again]] | batches | label-eval [--rules] [--exclude <id>] | kanoon --tid <n> | gaps [--state …] | lookup (--question "…" [--as <email>] | --gap <id>) | pack --file <pack.json> [--only acts|cases] [--dry] | official [--source <id>] [--dry] | terms [--grant <key> --credit "…" --ref "…"] | identifiers [--source <id>] [--acts] [--dry] | duplicates [--source <id>] [--dry] | runs [--run <id>] [--retry <id>] | escr --year <yyyy> [--limit n] [--finish] [--dry] | opinions [--source <id>] [--again] [--ask]',
     );
     process.exitCode = 1;
   }

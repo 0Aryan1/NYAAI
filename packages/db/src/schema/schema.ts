@@ -268,6 +268,9 @@ export const sources = pgTable("sources", {
 	licence: text(),
 	credit: text(),
 	permissionRef: text("permission_ref"),
+	bench: text().array(),
+	opinionsCheck: text("opinions_check"),
+	opinionsNote: jsonb("opinions_note"),
 }, (table) => [
 	index("sources_authority").using("btree", table.authority.asc().nullsLast().op("enum_ops"), table.useScope.asc().nullsLast().op("enum_ops")),
 	index("sources_dated").using("btree", table.type.asc().nullsLast().op("date_ops"), table.datedOn.asc().nullsLast().op("date_ops")),
@@ -300,6 +303,7 @@ export const sources = pgTable("sources", {
 	check("sources_court_level_check", sql`court_level = ANY (ARRAY['supreme_court'::text, 'high_court'::text, 'tribunal'::text, 'district'::text, 'foreign'::text])`),
 	check("sources_date_kind_check", sql`date_kind = ANY (ARRAY['decided'::text, 'assented'::text, 'in_force'::text, 'published'::text, 'sitting'::text, 'notified'::text, 'as_on'::text])`),
 	check("sources_decision_kind_check", sql`decision_kind = ANY (ARRAY['judgment'::text, 'order'::text, 'reference_answered'::text, 'procedural'::text])`),
+	check("sources_opinions_check_check", sql`opinions_check = ANY (ARRAY['pending'::text, 'confirmed'::text, 'flagged'::text])`),
 ]);
 
 export const researchQuestions = pgTable("research_questions", {
@@ -1103,6 +1107,7 @@ export const chunks = pgTable("chunks", {
 	speaker: text(),
 	changedBy: uuid("changed_by"),
 	ruleRole: paraRole("rule_role"),
+	readOpinion: opinionType("read_opinion"),
 }, (table) => [
 	index("chunks_act_section").using("btree", table.actName.asc().nullsLast().op("text_ops"), table.section.asc().nullsLast().op("text_ops")),
 	index("chunks_court_date").using("btree", table.courtLevel.asc().nullsLast().op("text_ops"), table.court.asc().nullsLast().op("date_ops"), table.decidedOn.asc().nullsLast().op("text_ops")),
