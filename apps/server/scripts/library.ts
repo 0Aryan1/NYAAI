@@ -30,6 +30,9 @@
  *   pnpm library resplit [--source <uuid>]  split stored judgments again (after a splitter fix) from the copy in
  *                                             storage (Kanoon JSON or official PDF; nothing fetched); only judgments
  *                                             whose paragraphs change are rewritten (ids and labels kept where same)
+ *                                             --no-label: no Claude now (labels and the opinion check later by batch,
+ *                                             half price: relabel --all --batch, opinions --batch, batches); changed
+ *                                             paragraphs are embedded (Voyage)
  *   pnpm library pack --file packages/db/seeds/packs/adr.json [--only acts|cases] [--dry]
  *                                             load a course pack: its Acts from India Code (official → live) and its
  *                                             leading cases, each matched by name: the Supreme Court Reports first
@@ -557,7 +560,12 @@ try {
         [values.source?.length ? values.source : null],
       )
     ).rows.map((r) => r.id);
-    await runCli('resplit', sourceItems(ids), {});
+    const noLabel = !!values['no-label'];
+    await runCli(
+      'resplit',
+      ids.map((sourceId) => ({ key: `source:${sourceId}`, input: { sourceId, noLabel } })),
+      { noLabel },
+    );
   } else if (command === 'opinions' && (values.batch || values.estimate)) {
     // The second reading as a batch, half price: judgments still waiting, newest first. --estimate prices it and sends
     // nothing; --max-usd sends only the newest that fit. Judgments that need no reading are decided either way (free).
@@ -997,7 +1005,7 @@ try {
     }
   } else {
     console.error(
-      'Usage: pnpm library finish (--all | --source <id>) | relabel (--all | --source <id>) [--batch [--again]] | batches | label-eval [--rules] [--exclude <id>] | kanoon --tid <n> | gaps [--state …] | lookup (--question "…" [--as <email>] | --gap <id>) | pack --file <pack.json> [--only acts|cases] [--dry] | official [--source <id>] [--dry] | terms [--grant <key> --credit "…" --ref "…"] | identifiers [--source <id>] [--acts] [--dry] | duplicates [--source <id>] [--dry] | runs [--run <id>] [--retry <id>] | escr --year <yyyy> [--limit n] [--finish] [--dry] | opinions [--source <id>] [--again] [--ask] | vector-eval [--sample n] [--no-questions] | links (--all | --source <id>) | links --match | links --report',
+      'Usage: pnpm library finish (--all | --source <id>) | relabel (--all | --source <id>) [--batch [--again]] | batches | label-eval [--rules] [--exclude <id>] | kanoon --tid <n> | gaps [--state …] | lookup (--question "…" [--as <email>] | --gap <id>) | pack --file <pack.json> [--only acts|cases] [--dry] | official [--source <id>] [--dry] | resplit [--source <id>] [--no-label] | terms [--grant <key> --credit "…" --ref "…"] | identifiers [--source <id>] [--acts] [--dry] | duplicates [--source <id>] [--dry] | runs [--run <id>] [--retry <id>] | escr --year <yyyy> [--limit n] [--finish] [--dry] | opinions [--source <id>] [--again] [--ask] | vector-eval [--sample n] [--no-questions] | links (--all | --source <id>) | links --match | links --report',
     );
     process.exitCode = 1;
   }

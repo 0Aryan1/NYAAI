@@ -289,4 +289,35 @@ describe.skipIf(!dbReady)('the eSCR loader (integration)', () => {
       ).rows[0].n,
     ).toBe(0);
   });
+
+  it('resplit --no-label: a changed paragraph is written again from the stored PDF, nothing is spent', async () => {
+    const id = (
+      await library.query<{ id: string }>('select id from sources where url like $1 and title ilike $2', [
+        `https://escr.test/${tag}/%`,
+        '%Gamma%',
+      ])
+    ).rows[0]!.id;
+    const para = (
+      await owner.query<{ id: string; text: string }>(
+        "select id, text from chunks where source_id = $1 and kind <> 'headnote' order by seq limit 1",
+        [id],
+      )
+    ).rows[0]!;
+    // As if an older reader had left a running head in the paragraph.
+    await owner.query('update chunks set text = $2 where id = $1', [para.id, `${para.text} 84 [2031] 5 S.C.R.`]);
+    const a = loadAdapters(config, { library, storage, escr }, {}).resplit!;
+    const s = await runLoad(
+      library,
+      { adapter: 'resplit', version: a.version, args: { test: tag, noLabel: true } },
+      [{ key: `source:${id}`, input: { sourceId: id, noLabel: true } }],
+      a.handler,
+      { usage: async () => {} },
+    );
+    runs.push(s.runId);
+    expect(s).toMatchObject({ status: 'done', counts: { done: 1, failed: 0 }, costMicroUsd: 0 });
+    const after = (
+      await owner.query<{ id: string; text: string }>('select id, text from chunks where id = $1', [para.id])
+    ).rows[0];
+    expect(after).toEqual({ id: para.id, text: para.text });
+  });
 });

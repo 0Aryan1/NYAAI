@@ -302,10 +302,16 @@ export function loadAdapters(
       },
     }),
 
-    /** A stored judgment split again (after a splitter fix): rewritten only when its paragraphs change. */
+    /**
+     * A stored judgment split again (after a splitter fix): rewritten only when its paragraphs change. `noLabel`: no
+     * Claude now; changed paragraphs the rules cannot place stay "not sure" and a judgment with more than one judge
+     * stays "pending" (no paragraph counts as the majority) until `relabel --all --batch` and `opinions --batch` (half
+     * price). Embedding still runs (Voyage).
+     */
     resplit: def({
       version: '1',
-      handler: async ({ sourceId }: { sourceId: string }, ctx) => {
+      handler: async ({ sourceId, noLabel }: { sourceId: string; noLabel?: boolean }, ctx) => {
+        const deps = { ...depsFor(ctx.usage), ...(noLabel ? { gateway: null } : {}) };
         const src = (
           await library.query<{
             title: string;
@@ -338,7 +344,7 @@ export function loadAdapters(
           const fromStorage = { search: async () => [], doc: async () => raw } satisfies Kanoon;
           const r = await ingestKanoonJudgment(
             tid,
-            { ...depsFor(ctx.usage), kanoon: fromStorage, storage, cacheDays: config.KANOON_CACHE_DAYS },
+            { ...deps, kanoon: fromStorage, storage, cacheDays: config.KANOON_CACHE_DAYS },
             { knownName: src.title, nameVerified: true },
           );
           return {
@@ -364,7 +370,7 @@ export function loadAdapters(
           return { outcome: 'unchanged', skipped: true };
         const r = await loadJudgmentPdf(
           { bytes, url: src.url, origin: src.origin as 'court_site' | 'upload', citation: src.citation, hint },
-          { ...depsFor(ctx.usage), storage },
+          { ...deps, storage },
           { replace: sourceId, resplit: true, provisional: src.status === 'provisional' },
         );
         return {
