@@ -45,6 +45,7 @@ import type { TokenAllowance } from '../src/services/voyage/index.ts';
 import type { ItemContext, ItemHandler, ItemResult } from '../src/services/ingest/runs.ts';
 import { pdfIsScanned, pdfLines } from '../src/services/ingest/extract.ts';
 import { loadJudgmentPdf, type JudgmentPdfResult } from '../src/services/ingest/judgment-pdf.ts';
+import { buildLinks } from '../src/services/ingest/links.ts';
 import { finishSource, relabelSource } from '../src/services/ingest/finish.ts';
 import { AlreadyHeldError, ingestKanoonJudgment } from '../src/services/ingest/kanoon.ts';
 import { loadIndiaCodeAct } from '../src/services/ingest/india-code.ts';
@@ -395,6 +396,24 @@ export function loadAdapters(
       },
     }),
 
+    /**
+     * The citation map for one judgment (step 18, migration 0038): the cases its official report lists and the
+     * citations in its paragraphs, matched to held judgments by two keys; the Articles and Acts it applies. Free: the
+     * PDF is read again from storage.
+     */
+    links: def({
+      version: '1',
+      handler: async ({ sourceId }: { sourceId: string }, ctx) => {
+        const r = await buildLinks(sourceId, { library, storage }, { runId: ctx.runId });
+        if (r.status === 'not_a_judgment') return { outcome: r.status, skipped: true };
+        return {
+          outcome: r.frontMatter ? 'linked' : 'linked_text_only',
+          sourceIds: [sourceId],
+          detail: `${r.citesListed} cases listed, ${r.citesInText} citations in the text, ${r.articles} Article links, ${r.acts} Acts${r.unsettled ? `; ${r.unsettled} bare Article references left unlinked` : ''}`,
+        };
+      },
+    }),
+
     /** A Kanoon copy of a Supreme Court judgment replaced by (or kept beside) the official report. */
     official: def({
       version: '1',
@@ -491,6 +510,10 @@ export function loadAdapters(
             sourceIds: [pdfSource(r)],
             detail: `${name}: ${describePdf(r)}`,
           };
+        // The citation map from the PDF just read (free); a failure here never fails the load.
+        await buildLinks(r.sourceId, { library, storage }, { doc, runId: ctx.runId }).catch((e: unknown) =>
+          base.progress?.(`links not built for ${r.sourceId}: ${e instanceof Error ? e.message : String(e)}`),
+        );
         for (const d of checked.disagreements)
           await library.query(
             `insert into metadata_checks (source_id, field, catalogue, document, used, load_run_id)

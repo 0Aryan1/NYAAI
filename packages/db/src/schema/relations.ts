@@ -80,6 +80,7 @@ export const ingestRunsRelations = relations(ingestRuns, ({one, many}) => ({
 	metadataChecks: many(metadataChecks),
 	sources: many(sources),
 	sourceCopies: many(sourceCopies),
+	sourceLinks: many(sourceLinks),
 	ingestRun: one(ingestRuns, {
 		fields: [ingestRuns.retryOf],
 		references: [ingestRuns.id],
@@ -334,7 +335,12 @@ export const chunksRelations = relations(chunks, ({one, many}) => ({
 		references: [sources.id],
 		relationName: "chunks_changedBy_sources_id"
 	}),
-	sourceLinks: many(sourceLinks),
+	sourceLinks_fromChunk: many(sourceLinks, {
+		relationName: "sourceLinks_fromChunk_chunks_id"
+	}),
+	sourceLinks_toUnit: many(sourceLinks, {
+		relationName: "sourceLinks_toUnit_chunks_id"
+	}),
 }));
 
 export const sourceCopiesRelations = relations(sourceCopies, ({one}) => ({
@@ -361,14 +367,24 @@ export const sourceLinksRelations = relations(sourceLinks, ({one}) => ({
 		references: [sources.id],
 		relationName: "sourceLinks_fromSource_sources_id"
 	}),
-	chunk: one(chunks, {
+	chunk_fromChunk: one(chunks, {
 		fields: [sourceLinks.fromChunk],
-		references: [chunks.id]
+		references: [chunks.id],
+		relationName: "sourceLinks_fromChunk_chunks_id"
 	}),
 	source_toSource: one(sources, {
 		fields: [sourceLinks.toSource],
 		references: [sources.id],
 		relationName: "sourceLinks_toSource_sources_id"
+	}),
+	chunk_toUnit: one(chunks, {
+		fields: [sourceLinks.toUnit],
+		references: [chunks.id],
+		relationName: "sourceLinks_toUnit_chunks_id"
+	}),
+	ingestRun: one(ingestRuns, {
+		fields: [sourceLinks.loadRunId],
+		references: [ingestRuns.id]
 	}),
 }));
 

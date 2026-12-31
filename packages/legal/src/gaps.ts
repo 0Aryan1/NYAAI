@@ -162,6 +162,23 @@ export function casePartyWords(caseName: string): (string | null)[] {
 }
 
 /**
+ * Whether a text names a case by a party: the distinctive word of either party of "X v. Y" (a generic party such as
+ * "Union of India" has none), or of the title when it has no "v." ("In Re: Special Reference No. 1 of 2012"). Whole
+ * words only. Judges name a case by one party after the first mention ("Indore Development Authority (supra)"). The
+ * second key for a citation found in a judgment's text: its report number points at a held case, and the words
+ * around it must name that case.
+ */
+export function partyNamedIn(title: string, text: string): boolean {
+  const bare = title.replace(/\s*\(\d{4}\)\s*$/, '');
+  const words = casePartyWords(bare);
+  const any = (words.length ? words : [partyWord(bare.replace(/^in\s+re\s*:?\s*/i, ''))]).filter(
+    (w): w is string => w !== null,
+  );
+  const t = text.toLowerCase();
+  return any.some((w) => new RegExp(`(?:^|[^a-z])${w}(?:[^a-z]|$)`).test(t));
+}
+
+/**
  * A search hit is the named case only if a distinctive word of each party is in its title. A party made only of
  * generic words ("State of U.P.", "Union of India") is skipped, but at least one party must match.
  */

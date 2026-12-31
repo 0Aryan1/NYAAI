@@ -130,6 +130,12 @@ describe.skipIf(!dbReady)('the eSCR loader (integration)', () => {
     library = new pg.Pool({ connectionString: urls.library, max: 2 });
     app = new pg.Pool({ connectionString: urls.app, max: 2 });
     college = (await owner.query<{ id: string }>('select global_college() as id')).rows[0]!.id;
+    // A run stopped before its clean-up leaves its judgments, whose fixed citations would make this run's "already
+    // held": every test judgment (its address on escr.test) is removed first.
+    await owner.query(
+      "delete from review_queue where ref_id in (select id from sources where url like 'https://escr.test/%')",
+    );
+    await owner.query("delete from sources where url like 'https://escr.test/%'");
     await owner.query(
       "insert into users (id, college_id, email, name, role) values ($1, global_college(), $2, 'eSCR test editor', 'library_editor')",
       [editor, `escr-${tag}@escr.test`],

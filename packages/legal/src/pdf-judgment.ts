@@ -164,6 +164,55 @@ function isRunningTitle(text: string, titleWords: Set<string>): boolean {
   return own > 0 && (share === 1 || (versus && share >= 0.6));
 }
 
+/**
+ * A line's text with its numbers masked and its spaces out (a PDF may space the same head "Ors." on one page and
+ * "Or s." on the next), and its height on the page: what a running head keeps from page to page.
+ */
+const repeatKey = (l: PdfLine) => `${l.text.replace(/\d+/g, '#').replace(/\s+/g, '')}@${Math.round(l.y / 2)}`;
+
+/**
+ * Lines the publisher prints on page after page at the same height: running heads, whatever their words ("Digital
+ * Supreme Court Reports", "84 [2025] 3 S.C.R.", the case title in any case). Read from the document itself, so a new
+ * form is found too. A running head is on (nearly) every left-hand or every right-hand page after the first: the
+ * same text, numbers aside, at the same height, on at least two pages and at least half of the pages of its kind (odd
+ * or even). A line the court wrote that happens to repeat ("(emphasis supplied)" twice in 350 pages) is not. From page
+ * to page a running head changes one number at most, the page number, which moves with the pages ("84 [2025] 3
+ * S.C.R." on one, "86 [2025] 3 S.C.R." two pages on); footnotes that read alike with their numbers aside ("2022 SCC
+ * OnLine SC 297", "2022 SCC OnLine SC 1850") do not move with the pages. Short lines only, with some letters.
+ */
+export function runningHeadKeys(pages: PdfLines['pages']): Set<string> {
+  const pagesWith = new Map<string, { page: number; ns: string[] }[]>();
+  for (const p of pages) {
+    const seen = new Map<string, string[]>();
+    for (const l of p.lines) {
+      const t = l.text.trim();
+      if (t.length > 80 || (t.match(/[A-Za-z]/g)?.length ?? 0) < 3) continue;
+      seen.set(repeatKey(l), t.match(/\d+/g) ?? []);
+    }
+    for (const [k, ns] of seen) pagesWith.set(k, [...(pagesWith.get(k) ?? []), { page: p.pageNo, ns }]);
+  }
+  // Pages after the first, of each kind (odd, even).
+  const ofKind = [0, 1].map((r) => pages.filter((p) => p.pageNo > 1 && p.pageNo % 2 === r).length);
+  // The same numbers on every page, or one that changes exactly as the page does (its value less the page's place in
+  // the file is the same on every page it is on).
+  const pageLike = (rows: { page: number; ns: string[] }[]) => {
+    const width = rows[0]?.ns.length ?? 0;
+    const varying = [...Array(width).keys()].filter((i) => new Set(rows.map((r) => r.ns[i])).size > 1);
+    if (varying.length === 0) return true;
+    if (varying.length > 1) return false;
+    return new Set(rows.map((r) => Number(r.ns[varying[0]!]) - r.page)).size === 1;
+  };
+  const head = (rows: { page: number; ns: string[] }[]) => {
+    if (rows.length < 2) return false;
+    // On each kind of page it appears on, at least half of those pages.
+    const kinds = [0, 1].filter((r) => rows.some((x) => x.page > 1 && x.page % 2 === r));
+    if (!kinds.length) return false;
+    const on = (r: number) => rows.filter((x) => x.page > 1 && x.page % 2 === r).length;
+    return kinds.every((r) => on(r) * 2 >= ofKind[r]!) && pageLike(rows);
+  };
+  return new Set([...pagesWith].filter(([, rows]) => head(rows)).map(([k]) => k));
+}
+
 /** Lines that are not the text: running heads, page numbers, margin letters, editor's notes, signature stamps. */
 function cleanPage(
   lines: PdfLine[],
@@ -372,12 +421,20 @@ const median = (xs: number[]) => {
   return s[Math.floor(s.length / 2)]!;
 };
 
-export function pdfToJudgment(doc: PdfLines, hint: PdfJudgmentHint): JudgmentInput {
+/** Every page's lines with running heads, page numbers, margin letters, footnotes and stamps taken out. */
+function cleanLines(doc: PdfLines, hint: PdfJudgmentHint) {
   const titleWords = new Set(words(hint.caseName));
+  const heads = runningHeadKeys(doc.pages);
   const flat: (PdfLine & { page: number | null; margin: number })[] = [];
   for (const p of doc.pages) {
     const page = printedPage(p.lines);
-    const lines = cleanPage(p.lines, titleWords, doc.bodySize, doc.scanned, page);
+    const lines = cleanPage(
+      p.lines.filter((l) => !heads.has(repeatKey(l))),
+      titleWords,
+      doc.bodySize,
+      doc.scanned,
+      page,
+    );
     // The page's left margin: where most long lines start.
     const xs = lines.filter((l) => l.text.length > 40).map((l) => Math.round(l.x / 2) * 2);
     const counts = new Map<number, number>();
@@ -385,7 +442,20 @@ export function pdfToJudgment(doc: PdfLines, hint: PdfJudgmentHint): JudgmentInp
     const margin = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0]?.[0] ?? 0;
     for (const l of lines) flat.push({ ...l, page, margin });
   }
+  return { flat, titleWords };
+}
 
+/**
+ * The lines before the court's text, cleaned: the reporter's headnote, its lists (cases cited, Acts, keywords), the
+ * case details and counsel. The citation map reads the lists from here (`readFrontMatter`).
+ */
+export function headLinesOf(doc: PdfLines, hint: PdfJudgmentHint): string[] {
+  const { flat } = cleanLines(doc, hint);
+  return flat.slice(0, bodyStart(flat)).map((l) => l.text);
+}
+
+export function pdfToJudgment(doc: PdfLines, hint: PdfJudgmentHint): JudgmentInput {
+  const { flat, titleWords } = cleanLines(doc, hint);
   const start = bodyStart(flat);
   // The headnote keeps the reporter's summary; case details, cited cases and counsel lists are left out.
   const headLines = flat.slice(0, start).map((l) => l.text);
@@ -397,8 +467,11 @@ export function pdfToJudgment(doc: PdfLines, hint: PdfJudgmentHint): JudgmentInp
   // spell a word used elsewhere in the document (never invents a word).
   const repaired = repairSpacedWords(body.map((l, i) => ({ pageNo: i, text: l.text })));
   body.forEach((l, i) => (l.text = repaired[i]!.text));
-  const vocabulary = new Set(flat.flatMap((l) => l.text.toLowerCase().match(/[a-z]{3,}/g) ?? []));
-  const hyphenated = new Set(flat.flatMap((l) => l.text.toLowerCase().match(/[a-z]+-[a-z]+/g) ?? []));
+  // The words the document spells out anywhere, running heads included ("SANTOSH KUMAR TIWARI" at the top of a page
+  // is how "K u m a r" in a justified line is known to be one word), though the heads themselves are not text.
+  const every = doc.pages.flatMap((p) => p.lines.map((l) => l.text.toLowerCase()));
+  const vocabulary = new Set(every.flatMap((t) => t.match(/[a-z]{3,}/g) ?? []));
+  const hyphenated = new Set(every.flatMap((t) => t.match(/[a-z]+-[a-z]+/g) ?? []));
   const typical = median(body.filter((l) => !doc.scanned || l.text.length > 20).map((l) => l.text.length));
 
   const blocks: JudgmentBlock[] = [];

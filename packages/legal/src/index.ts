@@ -23,3 +23,4 @@ export * from './syllabus.ts';
 export * from './case-links.ts';
 export * from './duplicates.ts';
 export * from './identifiers.ts';
+export * from './citations.ts';

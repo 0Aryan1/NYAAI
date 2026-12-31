@@ -34,50 +34,68 @@ const RULES: Rule[] = [
   // 1967 SCR (1) 293, 1988 SCR SUPL (3) 826, 1973 (1) SCR 139.
   {
     scheme: 'scr',
-    re: /^[[(](\d{4})[\])] ?(SUPP|SUPL)? ?(\d{1,2})? ?SCR ?(\d+)$/,
+    re: /^[[(](\d{4})[\])] ?(SUPP|SUPPL|SUPL)? ?(\d{1,2})? ?SCR ?(\d+)$/,
     norm: (m) => `${m[1]}-${vol(m[2], m[3]) || '0'}-${num(m[4]!)}`,
   },
   {
     scheme: 'scr',
-    re: /^(\d{4}) ?SCR ?(SUPP|SUPL)? ?\((\d{1,2})\) ?(\d+)$/,
+    re: /^(\d{4}) ?SCR ?(SUPP|SUPPL|SUPL)? ?\((\d{1,2})\) ?(\d+)$/,
     norm: (m) => `${m[1]}-${vol(m[2], m[3])}-${num(m[4]!)}`,
   },
   { scheme: 'scr', re: /^(\d{4}) ?\((\d{1,2})\) ?SCR ?(\d+)$/, norm: (m) => `${m[1]}-${num(m[2]!)}-${num(m[3]!)}` },
+  // The volume before the supplement: [2002] 5 SUPPL SCR 186, [1996] 9 SUPP SCR 982 (the same as SUPP 5).
+  {
+    scheme: 'scr',
+    re: /^[[(](\d{4})[\])] ?(\d{1,2}) ?(?:SUPP|SUPPL|SUPL) ?SCR ?(\d+)$/,
+    norm: (m) => `${m[1]}-supp${num(m[2]!)}-${num(m[3]!)}`,
+  },
   // Supreme Court Cases: (1984) 4 SCC 116, (1984)4SCC116, (1994) SUPP 1 SCC 644, 2000 (4) SCC 326, 1972 2 SCC 200,
   // 1994 SCC SUPL (1) 644, 1994 (1) SCC(SUPP) 644, 1994 SCC (SUPP) 1 644. Not the parallel series (SCC (Cri)).
   {
     scheme: 'scc',
-    re: /^\((\d{4})\) ?(SUPP|SUPL)? ?(\d{1,2}) ?SCC ?(\d+)$/,
+    re: /^\((\d{4})\) ?(SUPP|SUPPL|SUPL)? ?(\d{1,2}) ?SCC ?(\d+)$/,
     norm: (m) => `${m[1]}-${vol(m[2], m[3])}-${num(m[4]!)}`,
   },
   { scheme: 'scc', re: /^(\d{4}) ?\((\d{1,2})\) ?SCC ?(\d+)$/, norm: (m) => `${m[1]}-${num(m[2]!)}-${num(m[3]!)}` },
   { scheme: 'scc', re: /^(\d{4}) (\d{1,2}) SCC (\d+)$/, norm: (m) => `${m[1]}-${num(m[2]!)}-${num(m[3]!)}` },
   {
     scheme: 'scc',
-    re: /^(\d{4}) ?SCC ?\(?(?:SUPP|SUPL)\)? ?\((\d{1,2})\) ?(\d+)$/,
+    re: /^(\d{4}) ?SCC ?\(?(?:SUPP|SUPPL|SUPL)\)? ?\((\d{1,2})\) ?(\d+)$/,
     norm: (m) => `${m[1]}-supp${num(m[2]!)}-${num(m[3]!)}`,
   },
   {
     scheme: 'scc',
-    re: /^(\d{4}) ?\((\d{1,2})\) ?SCC ?\((?:SUPP|SUPL)\) ?(\d+)$/,
+    re: /^(\d{4}) ?\((\d{1,2})\) ?SCC ?\((?:SUPP|SUPPL|SUPL)\) ?(\d+)$/,
     norm: (m) => `${m[1]}-supp${num(m[2]!)}-${num(m[3]!)}`,
   },
   {
     scheme: 'scc',
-    re: /^(\d{4}) ?SCC ?\((?:SUPP|SUPL)\) ?(\d{1,2}) (\d+)$/,
+    re: /^(\d{4}) ?SCC ?\((?:SUPP|SUPPL|SUPL)\) ?(\d{1,2}) (\d+)$/,
     norm: (m) => `${m[1]}-supp${num(m[2]!)}-${num(m[3]!)}`,
   },
   {
     scheme: 'scc',
-    re: /^(\d{4}) ?(?:SUPP|SUPL) ?\((\d{1,2})\) ?SCC ?(\d+)$/,
+    re: /^(\d{4}) ?(?:SUPP|SUPPL|SUPL) ?\((\d{1,2})\) ?SCC ?(\d+)$/,
     norm: (m) => `${m[1]}-supp${num(m[2]!)}-${num(m[3]!)}`,
   },
   // All India Reporter: AIR 1984 SC 1622, AIR1984SC1622, AIR 1994 SUPREME COURT 860, AIR 1990 BOM 12. Not
   // "AIR 2015 SC (CIV) 655" or "1994 AIR SCW 252", which are other series.
   {
     scheme: 'air',
-    re: /^AIR ?(\d{4}) ?(SUPREME COURT|[A-Z]{2,12}) ?(\d+)$/,
-    norm: (m) => `${m[1]}-${m[2] === 'SUPREME COURT' ? 'sc' : m[2]!.toLowerCase()}-${num(m[3]!)}`,
+    re: /^AIR ?(\d{4}) ?(SUPREME COURT|[A-Z]{1,12} ?& ?[A-Z]{1,12}|[A-Z]{2,12}) ?(\d+)$/,
+    norm: (m) => `${m[1]}-${m[2] === 'SUPREME COURT' ? 'sc' : m[2]!.toLowerCase().replace(/ /g, '')}-${num(m[3]!)}`,
+  },
+  // The online reports of unreported judgments: 2011 SCC OnLine Mad 2604, AIR Online 2022 SC 2841 (kept as
+  // other_report, so two judgments citing the same unreported case are seen to cite one case).
+  {
+    scheme: 'other_report',
+    re: /^(\d{4}) ?SCC ?ONLINE ?([A-Z]{1,12}(?: ?& ?[A-Z]{1,12})?) ?(\d+)$/,
+    norm: (m) => `scconline-${m[1]}-${m[2]!.toLowerCase().replace(/ /g, '')}-${num(m[3]!)}`,
+  },
+  {
+    scheme: 'other_report',
+    re: /^AIR ?ONLINE ?(\d{4}) ?([A-Z]{1,12}(?: ?& ?[A-Z]{1,12})?) ?(\d+)$/,
+    norm: (m) => `aironline-${m[1]}-${m[2]!.toLowerCase().replace(/ /g, '')}-${num(m[3]!)}`,
   },
   // "1984 AIR 1622": the court left out, as Kanoon prints Supreme Court reports. Read only on a Supreme Court judgment.
   { scheme: 'air', re: /^(\d{4}) ?AIR ?(\d+)$/, norm: (m) => `${m[1]}-sc-${num(m[2]!)}`, scOnly: true },
@@ -112,6 +130,70 @@ export function parseCitations(line: string | null | undefined, opts: { supremeC
     }
   }
   return [...out.values()];
+}
+
+/** A citation found in running text: where it is (`index`, `end`, in the text given) and what it reads as. */
+export interface FoundCitation extends Identifier {
+  index: number;
+  end: number;
+}
+
+/** The same rules, to find a citation anywhere in a text rather than read a whole line. */
+const SCAN = RULES.map((r) => ({
+  rule: r,
+  re: new RegExp(String.raw`(?<![A-Z0-9])(?:${r.re.source.slice(1, -1)})(?![A-Z0-9])`, 'g'),
+}));
+
+/**
+ * Every law-report citation in a running text ("… in Maneka Gandhi v. Union of India (1978) 1 SCC 248, this Court
+ * …"), in order. The same rules as `parseCitations` (one list, so a report form added there is found here too), read
+ * on the text upper-cased with its dots out; each hit is mapped back to the words as printed. Where two readings
+ * overlap, the one that starts first (then the longer) wins. Unknown reports are skipped, never guessed.
+ */
+export function findCitations(text: string, opts: { supremeCourt?: boolean } = {}): FoundCitation[] {
+  // The flattened text and, for each of its characters, where it came from.
+  let flat = '';
+  const from: number[] = [];
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]!;
+    if (ch === '.') continue;
+    if (/\s/.test(ch)) {
+      if (!flat || flat.endsWith(' ')) continue;
+      flat += ' ';
+      from.push(i);
+      continue;
+    }
+    for (const u of ch.toUpperCase()) {
+      flat += u;
+      from.push(i);
+    }
+  }
+  const hits: { start: number; end: number; rule: Rule; m: RegExpExecArray }[] = [];
+  for (const { rule, re } of SCAN) {
+    if (rule.scOnly && !opts.supremeCourt) continue;
+    re.lastIndex = 0;
+    for (let m = re.exec(flat); m; m = re.exec(flat)) {
+      hits.push({ start: m.index, end: m.index + m[0].length, rule, m });
+      if (m[0].length === 0) re.lastIndex++;
+    }
+  }
+  hits.sort((a, b) => a.start - b.start || b.end - a.end);
+  const out: FoundCitation[] = [];
+  let upTo = -1;
+  for (const h of hits) {
+    if (h.start < upTo) continue;
+    upTo = h.end;
+    const index = from[h.start]!;
+    const end = from[h.end - 1]! + 1;
+    out.push({
+      scheme: h.rule.scheme,
+      value: text.slice(index, end).replace(/\s+/g, ' '),
+      normalized: h.rule.norm(h.m),
+      index,
+      end,
+    });
+  }
+  return out;
 }
 
 /** Identifiers carried by a copy's link: Indian Kanoon's document number, or the eSCR file (`2019_17_275_304`). */

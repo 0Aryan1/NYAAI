@@ -200,6 +200,30 @@ confirmed_by, confirmed_at)`.
 - `printed_treatment`: the editors' words ("referred to", "relied on"). It is a hint only. A case's status still
   comes from `case_treatments`, confirmed by the expert (rules.md: grey until confirmed). Built in step 19.
 
+### As built (step 18, migration 0038)
+
+- **Columns added:** `to_ids` (the cited work's report numbers, printed and normalized), `cited_name` (as the report
+  prints it), `context` (the words around a citation found in the text, or the paragraph the report names), `to_key` /
+  `to_unit` (`in/constitution/art/21` and its row), `unresolved` (why a citation is not matched: `no_ids`,
+  `not_held`, `ambiguous`, `name_differs`, `no_name`) and `load_run_id`.
+- **Written by** `buildLinks` (`apps/server/src/services/ingest/links.ts`), free, no model; `pnpm library links
+(--all | --source <id>)`, and by the eSCR loader for each new judgment. It reads:
+  - the report's lists, re-read from the stored PDF (`headLinesOf`, `readFrontMatter`): "Case Law Cited" (2023 on:
+    names, every report number, the reporter's word) and "Case Law Reference" (before 2023: report number, word and
+    the paragraph, which gives `from_chunk`), as `cites` / `editorial`; "List of Acts" as `applies` / `editorial`;
+  - every citation in the court's paragraphs (`findCitations`, the same rules as `parseCitations`) as `cites` /
+    `code`, with `from_chunk`;
+  - Articles (`articleRefs`, `settleArticles`) from the headnote and keywords (`editorial`) and the paragraphs
+    (`code`). Counted as the Constitution's only when the text ties it there, or it is bare and its own paragraph or,
+    failing that, most of the judgment's ties for that Article point to the Constitution.
+- **Matched by** `matchLinks`, over the whole library, with two keys: a report number the held judgment carries
+  (directly, or through numbers printed together for one case anywhere in the map), and the report's name for the
+  case, or a party named in the words around the citation. A citation found in the text never borrows the list's
+  name, so a misprinted number stays unmatched. Run again after every load (`pnpm library links --match`).
+- **Rebuilt in place:** a judgment's `editorial` and `code` links are replaced; the editor's confirmed or rejected
+  ones stay.
+- `printed_treatment` stays a hint; a case's status is step 20's (`case_treatments`, expert-confirmed).
+
 ## How each planned source fits
 
 | Source                                | `type` / `authority`                         | Units               | Identifiers                | `use_scope` today                 | `text_origin`                               |
@@ -235,7 +259,7 @@ reuses; its Law Commission and paper text are re-cut by the rules above before a
 | 12   | `ingest_runs`: adapter, version, counts, errors, cost, time                                                              |
 | 17   | Versions with in-force dates for the Companies Act, IBC (2016 and 2026), LLP Act, Constitution                           |
 | 18   | Debates, Law Commission and committee reports as their own types                                                         |
-| 19   | `source_links` from eSCR front matter and the text; expert confirmation into `case_treatments`                           |
+| 19   | `source_links` from eSCR front matter and the text (built at plan step 18); expert confirmation into `case_treatments`   |
 
 ## Owner's decisions (2026-12-29)
 

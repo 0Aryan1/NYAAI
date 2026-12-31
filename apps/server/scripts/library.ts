@@ -74,6 +74,20 @@
  *                                             the same second reading as a batch (half price), newest judgments
  *                                             first; --estimate prices it and sends nothing; answers are applied by
  *                                             `pnpm library batches`
+ *   pnpm library links (--all | --source <uuid>) [--parallel n]
+ *                                             the citation map (step 18, migration 0038), free: for each judgment, the
+ *                                             cases its official report lists (re-read from the stored PDF) and the
+ *                                             citations in its paragraphs, each matched to a held judgment only when
+ *                                             a report number and the parties agree; the Articles of the Constitution
+ *                                             it applies (a bare "Article 21" only when the judgment ties that Article
+ *                                             to the Constitution elsewhere) and the Acts it lists. Then matches every
+ *                                             citation in the library again
+ *   pnpm library links --match              match every citation again (after a load: cases cited earlier may now
+ *                                             be held), free
+ *   pnpm library links --report [--limit 30]
+ *                                             what the map holds: citations found and matched, why the rest are not,
+ *                                             the most-cited judgments held, the most-cited cases not held (what step
+ *                                             19 loads) and the Articles most applied
  *   pnpm library vector-eval [--sample 300] [--no-questions]
  *                                             how well the meaning-search catalogue (half precision, migration 0036)
  *                                             finds the true nearest paragraphs, worked out exactly from the full
@@ -119,6 +133,7 @@ import { assignIdentifiers } from '../src/services/ingest/identifiers.ts';
 import { collectBatches } from '../src/services/ingest/batch-label.ts';
 import { scoreLabeller, scoreRules } from '../src/services/ingest/label-eval.ts';
 import { vectorEval } from '../src/services/search/vector-eval.ts';
+import { linksReport, matchLinks, type LinksReport, type MatchResult } from '../src/services/ingest/links.ts';
 import { collectOpinionBatches, planOpinionBatch, submitOpinionBatch } from '../src/services/ingest/batch-opinions.ts';
 import { anthropicPrice } from '../src/services/pricing/index.ts';
 import { PROMPTS } from '@nyaai/prompts';
@@ -171,6 +186,8 @@ const { values } = parseArgs({
     'max-usd': { type: 'string' },
     'max-voyage-tokens': { type: 'string' },
     sample: { type: 'string' },
+    match: { type: 'boolean' },
+    report: { type: 'boolean' },
   },
 });
 
@@ -278,6 +295,43 @@ async function dryCli(adapter: string, items: LoadItem[]): Promise<void> {
 }
 
 /** Source ids as run items. */
+function printMatch(m: MatchResult) {
+  console.log(
+    `Matched ${m.matched} of ${m.checked} citations to held judgments; not matched: ${
+      Object.entries(m.unresolved)
+        .sort((a, b) => b[1] - a[1])
+        .map(([k, n]) => `${n} ${k}`)
+        .join(', ') || 'none'
+    }${m.conflicts ? `; ${m.conflicts} citation(s) whose report numbers point at two held judgments` : ''}`,
+  );
+}
+
+function printLinksReport(r: LinksReport) {
+  const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : '—');
+  console.log(
+    `\nCitation map: ${r.withLinks} of ${r.judgments} judgments have links; ${r.withList} with the report's own lists`,
+  );
+  for (const c of r.cites)
+    console.log(
+      `  cites (${c.foundBy}): ${c.total}, matched to a held judgment ${c.matched} (${pct(c.matched, c.total)})`,
+    );
+  console.log(
+    `  not matched: ${Object.entries(r.unresolved)
+      .sort((a, b) => b[1] - a[1])
+      .map(([k, n]) => `${n} ${k}`)
+      .join(', ')}`,
+  );
+  console.log(`\nMost cited, held:`);
+  for (const h of r.topHeld) console.log(`  ${String(h.citedBy).padStart(4)}  ${h.title}`);
+  console.log(`\nMost cited, NOT held (${r.missingWorks} cited works in all; step 19 loads from here):`);
+  for (const w of r.topMissing)
+    console.log(
+      `  ${String(w.citedBy).padStart(4)}  ${w.year ?? '----'}  ${w.name ?? '(no name printed)'}  [${w.ids.slice(0, 3).join(' ')}]`,
+    );
+  console.log(`\nArticles most applied (judgments; of them, by the reporter's headnote or keywords):`);
+  console.log(`  ${r.articles.map((a) => `Art. ${a.article}: ${a.judgments} (${a.byReporter})`).join(', ')}`);
+}
+
 const sourceItems = (ids: string[]): LoadItem[] => ids.map((id) => ({ key: `source:${id}`, input: { sourceId: id } }));
 
 try {
@@ -554,6 +608,25 @@ try {
       ids.map((sourceId) => ({ key: `source:${sourceId}`, input: { sourceId, ask: !!values.ask } })),
       { ask: !!values.ask, again: !!values.again },
     );
+  } else if (command === 'links' && (values.report || values.match)) {
+    if (values.match) {
+      const t = Date.now();
+      printMatch(await matchLinks(library));
+      console.log(`  (${((Date.now() - t) / 1000).toFixed(1)}s)`);
+    }
+    if (values.report) printLinksReport(await linksReport(library, { top: Number(values.limit ?? 30) || 30 }));
+  } else if (command === 'links') {
+    const ids = values.all
+      ? (
+          await library.query<{ id: string }>(
+            "select id from sources where type = 'judgment' and status <> 'retired' order by decided_on desc nulls last, title",
+          )
+        ).rows.map((r) => r.id)
+      : (values.source ?? []);
+    const s = await runCli('links', sourceItems(ids), { all: !!values.all });
+    // Matched once at the end, over the whole library: report numbers printed together anywhere count as one case.
+    if (s) printMatch(await matchLinks(library));
+    if (s && values.all) printLinksReport(await linksReport(library));
   } else if (command === 'official') {
     const ids = (
       await library.query<{ id: string }>(
@@ -855,7 +928,11 @@ try {
       .slice(0, limit);
     const items = records.map((r) => ({ key: `escr:${r.path}`, input: { record: r, finish: !!values.finish } }));
     if (values.dry) await dryCli('escr', items);
-    else await runCli('escr', items, { year, limit: limit ?? null, finish: !!values.finish });
+    else {
+      const s = await runCli('escr', items, { year, limit: limit ?? null, finish: !!values.finish });
+      // Each new judgment's links were written as it loaded; match them (and older citations of it) now.
+      if (s) printMatch(await matchLinks(library));
+    }
   } else if (command === 'runs') {
     // Step 12: the logbook of loads. --run shows one; --retry loads its failed and unstarted items again.
     if (values.retry) {
@@ -920,7 +997,7 @@ try {
     }
   } else {
     console.error(
-      'Usage: pnpm library finish (--all | --source <id>) | relabel (--all | --source <id>) [--batch [--again]] | batches | label-eval [--rules] [--exclude <id>] | kanoon --tid <n> | gaps [--state …] | lookup (--question "…" [--as <email>] | --gap <id>) | pack --file <pack.json> [--only acts|cases] [--dry] | official [--source <id>] [--dry] | terms [--grant <key> --credit "…" --ref "…"] | identifiers [--source <id>] [--acts] [--dry] | duplicates [--source <id>] [--dry] | runs [--run <id>] [--retry <id>] | escr --year <yyyy> [--limit n] [--finish] [--dry] | opinions [--source <id>] [--again] [--ask] | vector-eval [--sample n] [--no-questions]',
+      'Usage: pnpm library finish (--all | --source <id>) | relabel (--all | --source <id>) [--batch [--again]] | batches | label-eval [--rules] [--exclude <id>] | kanoon --tid <n> | gaps [--state …] | lookup (--question "…" [--as <email>] | --gap <id>) | pack --file <pack.json> [--only acts|cases] [--dry] | official [--source <id>] [--dry] | terms [--grant <key> --credit "…" --ref "…"] | identifiers [--source <id>] [--acts] [--dry] | duplicates [--source <id>] [--dry] | runs [--run <id>] [--retry <id>] | escr --year <yyyy> [--limit n] [--finish] [--dry] | opinions [--source <id>] [--again] [--ask] | vector-eval [--sample n] [--no-questions] | links (--all | --source <id>) | links --match | links --report',
     );
     process.exitCode = 1;
   }

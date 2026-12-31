@@ -48,6 +48,7 @@ export const metadataChecks = pgTable("metadata_checks", {
 	decidedBy: uuid("decided_by"),
 	decidedAt: timestamp("decided_at", { withTimezone: true, mode: 'string' }),
 }, (table) => [
+	index("metadata_checks_load_run").using("btree", table.loadRunId.asc().nullsLast().op("uuid_ops")).where(sql`(load_run_id IS NOT NULL)`),
 	index("metadata_checks_open").using("btree", table.sourceId.asc().nullsLast().op("uuid_ops")).where(sql`(verdict = 'open'::text)`),
 	foreignKey({
 			columns: [table.collegeId],
@@ -274,8 +275,10 @@ export const sources = pgTable("sources", {
 }, (table) => [
 	index("sources_authority").using("btree", table.authority.asc().nullsLast().op("enum_ops"), table.useScope.asc().nullsLast().op("enum_ops")),
 	index("sources_dated").using("btree", table.type.asc().nullsLast().op("date_ops"), table.datedOn.asc().nullsLast().op("date_ops")),
-	index("sources_page").using("btree", table.type.asc().nullsLast().op("uuid_ops"), table.visibility.asc().nullsLast().op("text_ops"), table.title.asc().nullsLast().op("enum_ops"), table.id.asc().nullsLast().op("enum_ops")),
-	index("sources_privacy").using("btree", table.collegeId.asc().nullsLast().op("enum_ops"), table.visibility.asc().nullsLast().op("enum_ops"), table.ownerId.asc().nullsLast().op("enum_ops"), table.status.asc().nullsLast().op("enum_ops")),
+	index("sources_load_run").using("btree", table.loadRunId.asc().nullsLast().op("uuid_ops")).where(sql`(load_run_id IS NOT NULL)`),
+	index("sources_maybe_same_as").using("btree", table.maybeSameAs.asc().nullsLast().op("uuid_ops")).where(sql`(maybe_same_as IS NOT NULL)`),
+	index("sources_page").using("btree", table.type.asc().nullsLast().op("text_ops"), table.visibility.asc().nullsLast().op("uuid_ops"), table.title.asc().nullsLast().op("uuid_ops"), table.id.asc().nullsLast().op("enum_ops")),
+	index("sources_privacy").using("btree", table.collegeId.asc().nullsLast().op("uuid_ops"), table.visibility.asc().nullsLast().op("enum_ops"), table.ownerId.asc().nullsLast().op("enum_ops"), table.status.asc().nullsLast().op("uuid_ops")),
 	index("sources_subjects").using("gin", table.subjects.asc().nullsLast().op("array_ops")),
 	index("sources_title_trgm").using("gin", table.title.asc().nullsLast().op("gin_trgm_ops")),
 	uniqueIndex("sources_work_key").using("btree", table.workKey.asc().nullsLast().op("text_ops")).where(sql`(work_key IS NOT NULL)`),
@@ -443,6 +446,7 @@ export const conceptLinks = pgTable("concept_links", {
 	confirmedBy: uuid("confirmed_by"),
 	confirmedAt: timestamp("confirmed_at", { withTimezone: true, mode: 'string' }),
 }, (table) => [
+	index("concept_links_source").using("btree", table.sourceId.asc().nullsLast().op("uuid_ops")),
 	uniqueIndex("concept_links_unique").using("btree", sql`concept_id`, sql`source_id`, sql`kind`, sql`COALESCE(chunk_id, '00000000-0000-0000-0000-000000000000'::uuid`),
 	foreignKey({
 			columns: [table.conceptId],
@@ -810,6 +814,7 @@ export const caseTreatments = pgTable("case_treatments", {
 	citingCaseName: text("citing_case_name"),
 }, (table) => [
 	index("case_treatments_cited").using("btree", table.citedSourceId.asc().nullsLast().op("timestamptz_ops"), table.confirmedAt.desc().nullsFirst().op("timestamptz_ops")),
+	index("case_treatments_citing").using("btree", table.citingSourceId.asc().nullsLast().op("uuid_ops")).where(sql`(citing_source_id IS NOT NULL)`),
 	foreignKey({
 			columns: [table.citedSourceId],
 			foreignColumns: [sources.id],
@@ -1115,15 +1120,16 @@ CASE
 END`),
 }, (table) => [
 	index("chunks_act_section").using("btree", table.actName.asc().nullsLast().op("text_ops"), table.section.asc().nullsLast().op("text_ops")),
-	index("chunks_court_date").using("btree", table.courtLevel.asc().nullsLast().op("date_ops"), table.court.asc().nullsLast().op("date_ops"), table.decidedOn.asc().nullsLast().op("text_ops")),
+	index("chunks_changed_by").using("btree", table.changedBy.asc().nullsLast().op("uuid_ops")).where(sql`(changed_by IS NOT NULL)`),
+	index("chunks_court_date").using("btree", table.courtLevel.asc().nullsLast().op("date_ops"), table.court.asc().nullsLast().op("date_ops"), table.decidedOn.asc().nullsLast().op("date_ops")),
 	index("chunks_embedding_half_hnsw").using("hnsw", sql`((embedding)::halfvec(1024))`).with({m: "16",ef_construction: "64"}),
 	index("chunks_para_key").using("btree", table.paraKey.asc().nullsLast().op("text_ops")).where(sql`(para_key IS NOT NULL)`),
 	index("chunks_parent").using("btree", table.parentId.asc().nullsLast().op("uuid_ops")),
-	index("chunks_privacy").using("btree", table.collegeId.asc().nullsLast().op("enum_ops"), table.visibility.asc().nullsLast().op("enum_ops"), table.ownerId.asc().nullsLast().op("uuid_ops"), table.status.asc().nullsLast().op("uuid_ops")),
+	index("chunks_privacy").using("btree", table.collegeId.asc().nullsLast().op("uuid_ops"), table.visibility.asc().nullsLast().op("enum_ops"), table.ownerId.asc().nullsLast().op("enum_ops"), table.status.asc().nullsLast().op("uuid_ops")),
 	index("chunks_source_seq").using("btree", table.sourceId.asc().nullsLast().op("int4_ops"), table.seq.asc().nullsLast().op("uuid_ops")),
 	index("chunks_tsv_gin").using("gin", table.tsv.asc().nullsLast().op("tsvector_ops")),
-	index("chunks_unit_key").using("btree", table.unitKey.asc().nullsLast().op("date_ops"), table.validFrom.asc().nullsLast().op("date_ops")).where(sql`(unit_key IS NOT NULL)`),
-	index("chunks_validity").using("btree", table.lawStatus.asc().nullsLast().op("enum_ops"), table.validFrom.asc().nullsLast().op("enum_ops"), table.validTo.asc().nullsLast().op("date_ops")),
+	index("chunks_unit_key").using("btree", table.unitKey.asc().nullsLast().op("date_ops"), table.validFrom.asc().nullsLast().op("text_ops")).where(sql`(unit_key IS NOT NULL)`),
+	index("chunks_validity").using("btree", table.lawStatus.asc().nullsLast().op("date_ops"), table.validFrom.asc().nullsLast().op("enum_ops"), table.validTo.asc().nullsLast().op("enum_ops")),
 	foreignKey({
 			columns: [table.sourceId],
 			foreignColumns: [sources.id],
@@ -1177,6 +1183,7 @@ export const sourceCopies = pgTable("source_copies", {
 	fetchedAt: timestamp("fetched_at", { withTimezone: true, mode: 'string' }),
 	loadRunId: uuid("load_run_id"),
 }, (table) => [
+	index("source_copies_load_run").using("btree", table.loadRunId.asc().nullsLast().op("uuid_ops")).where(sql`(load_run_id IS NOT NULL)`),
 	index("source_copies_source").using("btree", table.sourceId.asc().nullsLast().op("uuid_ops")),
 	foreignKey({
 			columns: [table.sourceId],
@@ -1232,9 +1239,21 @@ export const sourceLinks = pgTable("source_links", {
 	confirmedAt: timestamp("confirmed_at", { withTimezone: true, mode: 'string' }),
 	rejectedAt: timestamp("rejected_at", { withTimezone: true, mode: 'string' }),
 	createdAt: timestamp("created_at", { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+	toIds: jsonb("to_ids").default([]).notNull(),
+	citedName: text("cited_name"),
+	context: text(),
+	toKey: text("to_key"),
+	toUnit: uuid("to_unit"),
+	unresolved: text(),
+	loadRunId: uuid("load_run_id"),
 }, (table) => [
-	index("source_links_from").using("btree", table.fromSource.asc().nullsLast().op("text_ops"), table.kind.asc().nullsLast().op("uuid_ops")),
-	index("source_links_to").using("btree", table.toSource.asc().nullsLast().op("text_ops"), table.kind.asc().nullsLast().op("text_ops")).where(sql`(to_source IS NOT NULL)`),
+	index("source_links_from").using("btree", table.fromSource.asc().nullsLast().op("uuid_ops"), table.kind.asc().nullsLast().op("text_ops")),
+	index("source_links_from_chunk").using("btree", table.fromChunk.asc().nullsLast().op("uuid_ops")).where(sql`(from_chunk IS NOT NULL)`),
+	index("source_links_ids").using("gin", table.toIds.asc().nullsLast().op("jsonb_path_ops")),
+	index("source_links_load_run").using("btree", table.loadRunId.asc().nullsLast().op("uuid_ops")).where(sql`(load_run_id IS NOT NULL)`),
+	index("source_links_to").using("btree", table.toSource.asc().nullsLast().op("uuid_ops"), table.kind.asc().nullsLast().op("uuid_ops")).where(sql`(to_source IS NOT NULL)`),
+	index("source_links_to_key").using("btree", table.toKey.asc().nullsLast().op("text_ops")).where(sql`(to_key IS NOT NULL)`),
+	index("source_links_to_unit").using("btree", table.toUnit.asc().nullsLast().op("uuid_ops")).where(sql`(to_unit IS NOT NULL)`),
 	foreignKey({
 			columns: [table.fromSource],
 			foreignColumns: [sources.id],
@@ -1250,11 +1269,22 @@ export const sourceLinks = pgTable("source_links", {
 			foreignColumns: [sources.id],
 			name: "source_links_to_source_fkey"
 		}).onDelete("set null"),
+	foreignKey({
+			columns: [table.toUnit],
+			foreignColumns: [chunks.id],
+			name: "source_links_to_unit_fkey"
+		}).onDelete("set null"),
+	foreignKey({
+			columns: [table.loadRunId],
+			foreignColumns: [ingestRuns.id],
+			name: "source_links_load_run_id_fkey"
+		}).onDelete("set null"),
 	pgPolicy("links_library", { as: "permissive", for: "all", to: ["nyaai_library"], using: sql`true`, withCheck: sql`true`  }),
 	pgPolicy("links_read", { as: "permissive", for: "select", to: ["nyaai_app", "nyaai_worker"] }),
 	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"] }),
 	check("source_links_kind_check", sql`kind = ANY (ARRAY['cites'::text, 'applies'::text, 'amends'::text, 'inserts'::text, 'substitutes'::text, 'omits'::text, 'repeals'::text, 'appeal_from'::text, 'connected_with'::text, 'draft_of'::text])`),
 	check("source_links_found_by_check", sql`found_by = ANY (ARRAY['editorial'::text, 'code'::text, 'ai'::text, 'editor'::text])`),
+	check("source_links_unresolved_check", sql`unresolved = ANY (ARRAY['no_ids'::text, 'not_held'::text, 'ambiguous'::text, 'name_differs'::text, 'no_name'::text])`),
 ]);
 
 export const duplicatePairs = pgTable("duplicate_pairs", {
@@ -1269,6 +1299,7 @@ export const duplicatePairs = pgTable("duplicate_pairs", {
 	decidedBy: uuid("decided_by"),
 	decidedAt: timestamp("decided_at", { withTimezone: true, mode: 'string' }),
 }, (table) => [
+	index("duplicate_pairs_keep").using("btree", table.keepId.asc().nullsLast().op("uuid_ops")).where(sql`(keep_id IS NOT NULL)`),
 	index("duplicate_pairs_other").using("btree", table.otherId.asc().nullsLast().op("uuid_ops")).where(sql`(verdict = 'open'::text)`),
 	uniqueIndex("duplicate_pairs_pair").using("btree", sql`LEAST(keep_id, other_id)`, sql`GREATEST(keep_id, other_id)`),
 	foreignKey({
@@ -1337,6 +1368,7 @@ export const ingestRuns = pgTable("ingest_runs", {
 	note: text(),
 }, (table) => [
 	index("ingest_runs_recent").using("btree", table.startedAt.desc().nullsFirst().op("timestamptz_ops")),
+	index("ingest_runs_retry_of").using("btree", table.retryOf.asc().nullsLast().op("uuid_ops")).where(sql`(retry_of IS NOT NULL)`),
 	foreignKey({
 			columns: [table.retryOf],
 			foreignColumns: [table.id],
@@ -1368,6 +1400,7 @@ export const aiBatches = pgTable("ai_batches", {
 	loadRunId: uuid("load_run_id"),
 	note: text(),
 }, (table) => [
+	index("ai_batches_load_run").using("btree", table.loadRunId.asc().nullsLast().op("uuid_ops")).where(sql`(load_run_id IS NOT NULL)`),
 	foreignKey({
 			columns: [table.collegeId],
 			foreignColumns: [colleges.id],
