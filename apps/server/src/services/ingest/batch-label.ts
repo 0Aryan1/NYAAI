@@ -33,17 +33,23 @@ export interface SubmitResult {
   sources: number;
 }
 
+export interface LabelPlan {
+  items: {
+    customId: string;
+    refs: string[];
+    request: { prompt: typeof PROMPT; schema: typeof Labels; task: string };
+  }[];
+  paragraphs: number;
+  sources: number;
+}
+
 /**
- * Sends every "not sure" paragraph of these judgments (or all judgments) that is not already waiting in a batch and
- * that this version of the labeller has not already answered "not sure" (asking the same question again rarely
- * changes the answer; step 14 re-sent 5,045 such paragraphs). `again` sends those too. A new prompt version asks
- * about them anew by itself.
+ * What a label batch would send, without sending it: every "not sure" paragraph of these judgments (or all judgments)
+ * that is not already waiting in a batch and that this version of the labeller has not already answered "not sure"
+ * (asking the same question again rarely changes the answer; step 14 re-sent 5,045 such paragraphs). `again` takes
+ * those too. A new prompt version asks about them anew by itself.
  */
-export async function submitLabelBatch(
-  db: Db,
-  gateway: BatchGateway,
-  opts: { sourceIds?: string[]; loadRunId?: string; again?: boolean } = {},
-): Promise<SubmitResult> {
+export async function planLabelBatch(db: Db, opts: { sourceIds?: string[]; again?: boolean } = {}): Promise<LabelPlan> {
   const paras = (
     await db.query<{ id: string; text: string; source_id: string }>(
       `with asked as (
@@ -59,7 +65,6 @@ export async function submitLabelBatch(
       [opts.sourceIds ?? null, PROMPT.id, PROMPT.version, !!opts.again],
     )
   ).rows;
-  if (!paras.length) return { batchId: null, batchIds: [], paragraphs: 0, requests: 0, sources: 0 };
   // One request per source's group of paragraphs, so an answer never mixes judgments.
   const bySource = new Map<string, typeof paras>();
   for (const p of paras) bySource.set(p.source_id, [...(bySource.get(p.source_id) ?? []), p]);
@@ -81,6 +86,17 @@ export async function submitLabelBatch(
     refs: g.ids,
     request: { prompt: PROMPT, schema: Labels, task: g.task },
   }));
+  return { items, paragraphs: paras.length, sources: bySource.size };
+}
+
+/** Sends what `planLabelBatch` finds, in parts of at most BATCH_CHARS characters. */
+export async function submitLabelBatch(
+  db: Db,
+  gateway: BatchGateway,
+  opts: { sourceIds?: string[]; loadRunId?: string; again?: boolean } = {},
+): Promise<SubmitResult> {
+  const { items, paragraphs, sources } = await planLabelBatch(db, opts);
+  if (!items.length) return { batchId: null, batchIds: [], paragraphs: 0, requests: 0, sources: 0 };
   // Split by size (BATCH_CHARS); each part is its own batch, logbook row and set of answers.
   const parts: (typeof items)[] = [];
   let size = Infinity;
@@ -114,9 +130,9 @@ export async function submitLabelBatch(
   return {
     batchId: batchIds[0] ?? null,
     batchIds,
-    paragraphs: paras.length,
+    paragraphs,
     requests: items.length,
-    sources: bySource.size,
+    sources,
   };
 }
 

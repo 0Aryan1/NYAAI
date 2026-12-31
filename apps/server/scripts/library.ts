@@ -73,6 +73,9 @@
  *                                             checked, free; a judgment with more than one judge stays pending (no
  *                                             paragraph counts as the majority) until --ask has the labeller read
  *                                             it too (one Claude call each, about US$0.0006). --again: all judgments
+ *   pnpm library relabel (--all | --source <uuid>) --estimate
+ *                                             prices what `relabel --batch` would send (input from the requests' own
+ *                                             text, output at past batches' rate); sends nothing
  *   pnpm library opinions --batch [--max-usd n] | --estimate
  *                                             the same second reading as a batch (half price), newest judgments
  *                                             first; --estimate prices it and sends nothing; answers are applied by
@@ -133,7 +136,7 @@ import { heldJudgments, kanoonUrl } from '../src/services/ingest/kanoon.ts';
 import { actDetails } from '../src/services/ingest/india-code.ts';
 import { findDuplicates, recordDuplicates } from '../src/services/ingest/duplicates.ts';
 import { assignIdentifiers } from '../src/services/ingest/identifiers.ts';
-import { collectBatches } from '../src/services/ingest/batch-label.ts';
+import { collectBatches, planLabelBatch } from '../src/services/ingest/batch-label.ts';
 import { scoreLabeller, scoreRules } from '../src/services/ingest/label-eval.ts';
 import { vectorEval } from '../src/services/search/vector-eval.ts';
 import { linksReport, matchLinks, type LinksReport, type MatchResult } from '../src/services/ingest/links.ts';
@@ -352,6 +355,31 @@ try {
       'finish',
       ids.map((id) => ({ key: `source:${id}`, input: { sourceId: id, noLabel } })),
       { all: !!values.all, noLabel },
+    );
+  } else if (command === 'relabel' && values.estimate) {
+    // What `relabel --batch` would send, priced; nothing is sent. Input from the requests' own text (about 3.6
+    // characters a token); output at the past rate (labeller tokens out per batch-labelled paragraph; online calls
+    // are counted too, so it errs high).
+    const plan = await planLabelBatch(library, {
+      sourceIds: values.all ? undefined : (values.source ?? []),
+      again: !!values.again,
+    });
+    const price = anthropicPrice(config.MODEL_CHECKER);
+    const past = (
+      await library.query<{ out: string | null; paras: string | null }>(
+        `select (select sum(output_tokens) from usage where prompt_id = 'labeller.roles') as out,
+                (select sum(cardinality(i.refs)) from ai_batch_items i join ai_batches b on b.id = i.batch_id
+                  where b.prompt_id = 'labeller.roles' and i.status = 'applied') as paras`,
+      )
+    ).rows[0]!;
+    const outPerPara = past.out && past.paras ? Number(past.out) / Number(past.paras) : 40;
+    const inTokens = plan.items.reduce(
+      (n, it) => n + (PROMPTS['labeller.roles'].system.length + it.request.task.length) / 3.6,
+      0,
+    );
+    const usd = (inTokens * price.in + plan.paragraphs * outPerPara * price.out) / 1e6 / 2;
+    console.log(
+      `Would send ${plan.paragraphs} "not sure" paragraph(s) of ${plan.sources} judgment(s) in ${plan.items.length} request(s): about ${Math.round(inTokens).toLocaleString()} tokens in, ${Math.round(plan.paragraphs * outPerPara).toLocaleString()} out (${outPerPara.toFixed(0)} a paragraph, as past batches); about US$${usd.toFixed(2)} as a batch. Nothing sent (--estimate).`,
     );
   } else if (command === 'relabel' && values.batch) {
     // Step 10: the same question as a batch, at half price; the answers arrive within 24 hours (`pnpm library batches`).
