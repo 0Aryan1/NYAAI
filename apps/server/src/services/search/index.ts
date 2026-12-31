@@ -165,6 +165,24 @@ const ROW_COLUMNS = `c.id, c.source_id, c.parent_id, c.seq, c.kind, c.header, c.
   s.use_scope::text as use_scope`;
 const ROW_JOINS = `join sources s on s.id = c.source_id left join case_status_v cs on cs.source_id = c.source_id`;
 
+/** Candidates each way (meaning, words) before fusing. */
+const CANDIDATES = 50;
+
+/**
+ * Candidates in two stages, so the index is used: the nearest (or best-matching) `k` paragraphs first, from the
+ * index alone, then the filters on those. With row-level security on chunks, Postgres judged an index scan that also
+ * applied every filter too costly and read all 260,000 paragraphs instead (about 30 s a search; 2026-12-31). When the
+ * filters leave fewer than CANDIDATES and the first stage was full, it is asked again four times wider, up to 3,200.
+ */
+async function widening(run: (k: number) => Promise<{ id: string; got: number }[]>): Promise<string[]> {
+  for (let k = 200; ; k *= 4) {
+    const rows = await run(k);
+    // Enough; or the first stage was not full, so there is nothing more to find; or as wide as it goes. With no row
+    // left at all, whether the first stage was full is not known, so it widens.
+    if (rows.length >= CANDIDATES || k >= 3200 || (rows.length > 0 && rows[0]!.got < k)) return rows.map((r) => r.id);
+  }
+}
+
 export async function search(db: pg.PoolClient, req: SearchRequest, deps: SearchDeps): Promise<SearchResult> {
   const t0 = Date.now();
   const f = req.filters ?? {};
@@ -239,24 +257,35 @@ export async function search(db: pg.PoolClient, req: SearchRequest, deps: Search
     }
   }
   const [qv] = await deps.voyage.embed([expandedQuery ?? req.query], 'query', `search.${req.purpose}`);
-  const vector = (
-    await db.query<{ id: string }>(
-      `with vec as materialized (
-         select c.id, ${HALF_DISTANCE} as dist from chunks c
-          where c.embedding is not null and ${FILTERS}
-          order by ${HALF_DISTANCE} limit 50)
-       select id from vec order by dist + 0`,
-      [...params, toVector(qv!)],
-    )
-  ).rows.map((r) => r.id);
-  const words = (
-    await db.query<{ id: string }>(
-      `select c.id from chunks c, websearch_to_tsquery('english', $7) q
-        where c.tsv @@ q and ${FILTERS}
-        order by ts_rank_cd(c.tsv, q) desc limit 50`,
-      [...params, req.query],
-    )
-  ).rows.map((r) => r.id);
+  const vector = await widening(
+    async (k) =>
+      (
+        await db.query<{ id: string; got: number }>(
+          `with near as materialized (
+           select c.id, ${HALF_DISTANCE} as dist from chunks c
+            where c.embedding is not null
+            order by ${HALF_DISTANCE} limit $8)
+         select c.id, (select count(*)::int from near) as got
+           from near n join chunks c on c.id = n.id
+          where ${FILTERS}
+          order by n.dist limit ${CANDIDATES}`,
+          [...params, toVector(qv!), k],
+        )
+      ).rows,
+  );
+  const words = await widening(
+    async (k) =>
+      (
+        await db.query<{ id: string; got: number }>(
+          `with m as materialized (select * from search_word_matches(websearch_to_tsquery('english', $7), $6, $8))
+         select c.id, (select count(*)::int from m) as got
+           from m join chunks c on c.id = m.id
+          where ${FILTERS}
+          order by m.rank desc limit ${CANDIDATES}`,
+          [...params, req.query, k],
+        )
+      ).rows,
+  );
 
   // 3. Fuse, then rerank.
   const fused = reciprocalRankFusion([vector, words, caseCandidates, concept.rows.map((r) => r.id)], pinned).slice(

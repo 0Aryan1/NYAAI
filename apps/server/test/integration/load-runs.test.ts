@@ -133,7 +133,11 @@ describe.skipIf(!dbReady)('the logbook of loads (integration)', () => {
       const handler: ItemHandler<{ n: number }> = async ({ n }) => {
         now++;
         most = Math.max(most, now);
-        await new Promise((r) => setTimeout(r, 40));
+        // Each item stays until three have been seen at once (or 2 s pass), so a busy machine, where starting an item
+        // takes longer than a short pause, cannot make the runner look narrower than it is.
+        const until = Date.now() + 2000;
+        while (most < 3 && Date.now() < until) await new Promise((r) => setTimeout(r, 5));
+        await new Promise((r) => setTimeout(r, 10));
         now--;
         return { outcome: `n${n}` };
       };

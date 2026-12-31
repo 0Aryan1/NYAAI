@@ -64,7 +64,11 @@ describe.skipIf(!up)('the meaning-search catalogue (integration)', () => {
   });
 
   it('scores the catalogue against the exact answer, changing nothing', async () => {
-    const r = await vectorEval(owner, { paragraphs: 5, questions: [], voyage: null });
+    // One judgment's paragraphs: the exact answer over the whole library reads every fingerprint (minutes at 260,000).
+    const one = (
+      await owner.query<{ source_id: string }>('select source_id from chunks where embedding is not null limit 1')
+    ).rows.map((x) => x.source_id);
+    const r = await vectorEval(owner, { paragraphs: 5, questions: [], voyage: null, within: one });
     expect(r.paragraphs).toBeGreaterThanOrEqual(0);
     for (const row of r.rows) {
       expect(row.kind).toBe('paragraph');
