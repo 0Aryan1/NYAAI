@@ -319,5 +319,17 @@ describe.skipIf(!dbReady)('the eSCR loader (integration)', () => {
       await owner.query<{ id: string; text: string }>('select id, text from chunks where id = $1', [para.id])
     ).rows[0];
     expect(after).toEqual({ id: para.id, text: para.text });
+    // Run again: nothing to change. The judgment's opinion may still wait for its check (chunks.opinion 'unknown'),
+    // which must not count as a change: the reader's own guess (read_opinion) is what is compared.
+    await owner.query("update chunks set opinion = 'unknown' where source_id = $1 and opinion is not null", [id]);
+    const again = await runLoad(
+      library,
+      { adapter: 'resplit', version: a.version, args: { test: tag, noLabel: true } },
+      [{ key: `source:${id}`, input: { sourceId: id, noLabel: true } }],
+      a.handler,
+      { usage: async () => {} },
+    );
+    runs.push(again.runId);
+    expect(again.counts).toMatchObject({ done: 0, skipped: 1 });
   });
 });

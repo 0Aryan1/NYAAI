@@ -356,13 +356,15 @@ export function loadAdapters(
         // Official and uploaded PDFs, read again from storage.
         const bytes = await storage.get(src.storage_key);
         const hint = { caseName: src.title, decidedOn: src.decided, court: src.court };
-        // Who wrote each paragraph matters as much as its words ("held" needs the majority).
+        // Who wrote each paragraph matters as much as its words ("held" needs the majority). Compared with the
+        // reader's own stored guess (read_opinion): chunks.opinion stays 'unknown' until the opinion check confirms
+        // it (migration 0034), so comparing with it made every judgment still waiting look changed on every resplit.
         const fresh = splitJudgment(pdfToJudgment(await pdfLines(bytes), hint)).chunks.map(
           (c) => `${c.text}|${c.opinion}|${c.judge}`,
         );
         const stored = (
           await library.query<{ key: string }>(
-            "select text || '|' || coalesce(opinion::text, 'null') || '|' || coalesce(judge, 'null') as key from chunks where source_id = $1 order by seq",
+            "select text || '|' || coalesce(read_opinion::text, opinion::text, 'null') || '|' || coalesce(judge, 'null') as key from chunks where source_id = $1 order by seq",
             [sourceId],
           )
         ).rows.map((r) => r.key);
