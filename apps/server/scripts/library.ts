@@ -604,15 +604,19 @@ try {
     const price = anthropicPrice(config.MODEL_CHECKER);
     // Prices are US$ per million tokens and a batch costs half; about 3.6 characters a token in, and about 120 tokens
     // out a judgment (812 online readings of 2024: 5,809 in and 102 out on average).
+    // Both batches sent so far cost about a third more than this reckoning (US$1.77 against 1.33 on 2026-12-30,
+    // US$0.85 against 0.65 on 2026-12-31): the estimate and the --max-usd limit count that in, so a limit holds.
+    const OVERRUN = 1.33;
     const costOf = (task: string) =>
-      (((PROMPTS['opinions.read'].system.length + task.length) / 3.6) * price.in + 120 * price.out) / 1e6 / 2;
+      ((((PROMPTS['opinions.read'].system.length + task.length) / 3.6) * price.in + 120 * price.out) / 1e6 / 2) *
+      OVERRUN;
     const all = plan.questions.reduce((sum, q) => sum + costOf(q.task), 0);
     const decided = Object.entries(plan.decided)
       .map(([k, n]) => `${n} ${k}`)
       .join(', ');
     console.log(`Decided without asking: ${decided || 'none'}`);
     console.log(
-      `Waiting for a second reading: ${plan.questions.length} judgment(s); about US$${all.toFixed(2)} as a batch`,
+      `Waiting for a second reading: ${plan.questions.length} judgment(s); about US$${all.toFixed(2)} as a batch (past batches' over-run included)`,
     );
     if (values.estimate || !plan.questions.length) {
       if (values.estimate) console.log('Nothing sent (--estimate).');
