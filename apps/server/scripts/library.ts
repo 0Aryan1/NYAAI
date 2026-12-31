@@ -372,14 +372,17 @@ try {
                   where b.prompt_id = 'labeller.roles' and i.status = 'applied') as paras`,
       )
     ).rows[0]!;
-    const outPerPara = past.out && past.paras ? Number(past.out) / Number(past.paras) : 40;
+    // The library role may not read the usage records: then the rate measured on 2026-12-31 (11.6M tokens out for
+    // 192,418 batch-labelled paragraphs, online calls included, so it errs high).
+    const measured = !!(past.out && past.paras);
+    const outPerPara = measured ? Number(past.out) / Number(past.paras) : 60;
     const inTokens = plan.items.reduce(
       (n, it) => n + (PROMPTS['labeller.roles'].system.length + it.request.task.length) / 3.6,
       0,
     );
     const usd = (inTokens * price.in + plan.paragraphs * outPerPara * price.out) / 1e6 / 2;
     console.log(
-      `Would send ${plan.paragraphs} "not sure" paragraph(s) of ${plan.sources} judgment(s) in ${plan.items.length} request(s): about ${Math.round(inTokens).toLocaleString()} tokens in, ${Math.round(plan.paragraphs * outPerPara).toLocaleString()} out (${outPerPara.toFixed(0)} a paragraph, as past batches); about US$${usd.toFixed(2)} as a batch. Nothing sent (--estimate).`,
+      `Would send ${plan.paragraphs} "not sure" paragraph(s) of ${plan.sources} judgment(s) in ${plan.items.length} request(s): about ${Math.round(inTokens).toLocaleString()} tokens in, ${Math.round(plan.paragraphs * outPerPara).toLocaleString()} out (${outPerPara.toFixed(0)} a paragraph, ${measured ? 'from the usage records' : 'the rate measured on 2026-12-31'}); about US$${usd.toFixed(2)} as a batch. Nothing sent (--estimate).`,
     );
   } else if (command === 'relabel' && values.batch) {
     // Step 10: the same question as a batch, at half price; the answers arrive within 24 hours (`pnpm library batches`).
