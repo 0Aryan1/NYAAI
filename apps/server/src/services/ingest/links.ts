@@ -522,6 +522,98 @@ export async function matchLinks(db: Db, opts: { fromSources?: string[] } = {}):
   return { checked: ids.length, matched: to.filter(Boolean).length, unresolved, conflicts };
 }
 
+export interface MissingWork extends CitedWork {
+  /** Of the judgments citing it, those that apply an Article of the Constitution (Constitutional Law first). */
+  citedByConstitutional: number;
+  /** Which court, from its report numbers: an SC series, a High Court's, or not known. */
+  court: 'supreme_court' | 'high_court' | 'unknown';
+  /** A Supreme Court case of 2018 or later: most likely held already under another number, not truly missing. */
+  probablyHeld: boolean;
+  /** The reporters' words printed for it, counted ("relied on": 12, "overruled": 1). A hint, not its status. */
+  treatments: Record<string, number>;
+}
+
+/** A case's name as reports print it: the most frequent that looks like a case ("X v. Y", "In re …"). */
+const bestName = (names: Map<string, number>): string | null => {
+  const sorted = [...names].sort((a, b) => b[1] - a[1]).map(([n]) => n);
+  return sorted.find((n) => /\s(?:v\.?|vs\.?|versus)\s|^in\s+re\b/i.test(n)) ?? sorted[0] ?? null;
+};
+
+/** The court a case's report numbers belong to ("air:1965-p&h-260" a High Court's; "scr:…" the Supreme Court's). */
+const courtOf = (ids: string[]): MissingWork['court'] => {
+  const sc = ids.some(
+    (i) =>
+      /^(?:scr|scc|neutral):/.test(i) ||
+      /^air:\d{4}-sc-/.test(i) ||
+      /^other_report:(?:scale|jt)-/.test(i) ||
+      /^other_report:(?:scconline|aironline)-\d{4}-sc-/.test(i),
+  );
+  if (sc) return 'supreme_court';
+  return ids.some((i) => /^air:\d{4}-/.test(i) || /^other_report:(?:scconline|aironline)-/.test(i))
+    ? 'high_court'
+    : 'unknown';
+};
+
+/**
+ * Every case the library's judgments cite and the library does not hold (step 19's list), one row a case: report
+ * numbers printed together anywhere in the map count as one case (`sameCases`). Ordered for Constitutional Law:
+ * by the judgments citing it that apply an Article of the Constitution, then by all citing it.
+ */
+export async function missingWorks(db: Db): Promise<MissingWork[]> {
+  const { same } = await sameCases(db);
+  const links = (
+    await db.query<{ from_source: string; cited_name: string | null; treatment: string | null; ids: string[] }>(
+      `select from_source, cited_name, printed_treatment as treatment, ${ID_KEYS} as ids
+         from source_links where kind = 'cites' and unresolved = 'not_held'`,
+    )
+  ).rows;
+  const constitutional = new Set(
+    (
+      await db.query<{ id: string }>(
+        `select distinct from_source as id from source_links
+          where kind = 'applies' and to_key like 'in/constitution/art/%' and rejected_at is null`,
+      )
+    ).rows.map((r) => r.id),
+  );
+  const works = new Map<
+    string,
+    { names: Map<string, number>; ids: Set<string>; by: Set<string>; treatments: Map<string, Set<string>> }
+  >();
+  for (const r of links) {
+    if (!r.ids.length) continue;
+    const root = same.find(r.ids[0]!);
+    const w = works.get(root) ?? { names: new Map(), ids: new Set(), by: new Set(), treatments: new Map() };
+    works.set(root, w);
+    for (const id of r.ids) w.ids.add(id);
+    w.by.add(r.from_source);
+    if (r.cited_name) w.names.set(r.cited_name, (w.names.get(r.cited_name) ?? 0) + 1);
+    if (r.treatment) {
+      const t = r.treatment.toLowerCase();
+      w.treatments.set(t, (w.treatments.get(t) ?? new Set()).add(r.from_source));
+    }
+  }
+  return [...works.values()]
+    .map((w) => {
+      const ids = [...w.ids].sort();
+      const year = earliestYear(ids);
+      const court = courtOf(ids);
+      return {
+        name: bestName(w.names),
+        ids,
+        citedBy: w.by.size,
+        year,
+        citedByConstitutional: [...w.by].filter((id) => constitutional.has(id)).length,
+        court,
+        probablyHeld: court === 'supreme_court' && (year ?? 0) >= 2018,
+        treatments: Object.fromEntries([...w.treatments].map(([t, by]) => [t, by.size])),
+      };
+    })
+    .sort(
+      (a, b) =>
+        b.citedByConstitutional - a.citedByConstitutional || b.citedBy - a.citedBy || (a.year ?? 0) - (b.year ?? 0),
+    );
+}
+
 /** The year in a normalized report number ("scr:1973-supp1-1", "other_report:scconline-2011-mad-2604"). */
 const earliestYear = (ids: string[]): number | null => {
   const years = ids.map((i) => Number(/[:-](\d{4})-/.exec(i)?.[1])).filter((y) => y > 1800);
@@ -590,30 +682,8 @@ export async function linksReport(db: Db, opts: { top?: number } = {}): Promise<
       group by 1 order by judgments desc limit ${Number(top)}`,
   );
 
-  // Cited works not held, grouped by the same report numbers the matching uses; counted by the judgments citing them.
-  const { same } = await sameCases(db);
-  const links = await one<{ from_source: string; cited_name: string | null; ids: string[] }>(
-    `select from_source, cited_name, ${ID_KEYS} as ids from source_links where kind = 'cites' and unresolved = 'not_held'`,
-  );
-  const works = new Map<string, { names: Map<string, number>; ids: Set<string>; by: Set<string> }>();
-  for (const r of links) {
-    if (!r.ids.length) continue;
-    const root = same.find(r.ids[0]!);
-    const w = works.get(root) ?? { names: new Map(), ids: new Set(), by: new Set() };
-    works.set(root, w);
-    for (const id of r.ids) w.ids.add(id);
-    w.by.add(r.from_source);
-    if (r.cited_name) w.names.set(r.cited_name, (w.names.get(r.cited_name) ?? 0) + 1);
-  }
-  const topMissing = [...works.values()]
-    .map((w) => ({
-      name: [...w.names].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null,
-      ids: [...w.ids].sort(),
-      citedBy: w.by.size,
-      year: earliestYear([...w.ids]),
-    }))
-    .sort((a, b) => b.citedBy - a.citedBy || (a.year ?? 0) - (b.year ?? 0))
-    .slice(0, top);
+  const missing = await missingWorks(db);
+  const topMissing = missing.slice(0, top);
 
   return {
     judgments: counts!.judgments,
@@ -623,7 +693,7 @@ export async function linksReport(db: Db, opts: { top?: number } = {}): Promise<
     unresolved,
     topHeld: topHeld.map((r) => ({ id: r.id, title: r.title, citedBy: r.cited_by })),
     topMissing,
-    missingWorks: works.size,
+    missingWorks: missing.length,
     articles: articles.map((a) => ({
       article: a.article.toUpperCase(),
       judgments: a.judgments,

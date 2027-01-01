@@ -90,6 +90,10 @@
  *                                             citation in the library again
  *   pnpm library links --match              match every citation again (after a load: cases cited earlier may now
  *                                             be held), free
+ *   pnpm library links --missing [--out missing-cases.csv]
+ *                                             step 19's list: every cited case the library does not hold, one row a
+ *                                             case (report numbers printed together count as one), Constitutional
+ *                                             Law first, with what loading them would cost; reads only
  *   pnpm library links --report [--limit 30]
  *                                             what the map holds: citations found and matched, why the rest are not,
  *                                             the most-cited judgments held, the most-cited cases not held (what step
@@ -139,7 +143,14 @@ import { assignIdentifiers } from '../src/services/ingest/identifiers.ts';
 import { collectBatches, planLabelBatch } from '../src/services/ingest/batch-label.ts';
 import { scoreLabeller, scoreRules } from '../src/services/ingest/label-eval.ts';
 import { vectorEval } from '../src/services/search/vector-eval.ts';
-import { linksReport, matchLinks, type LinksReport, type MatchResult } from '../src/services/ingest/links.ts';
+import {
+  linksReport,
+  matchLinks,
+  missingWorks,
+  type LinksReport,
+  type MatchResult,
+  type MissingWork,
+} from '../src/services/ingest/links.ts';
 import { collectOpinionBatches, planOpinionBatch, submitOpinionBatch } from '../src/services/ingest/batch-opinions.ts';
 import { anthropicPrice } from '../src/services/pricing/index.ts';
 import { PROMPTS } from '@nyaai/prompts';
@@ -193,6 +204,8 @@ const { values } = parseArgs({
     'max-voyage-tokens': { type: 'string' },
     sample: { type: 'string' },
     match: { type: 'boolean' },
+    missing: { type: 'boolean' },
+    out: { type: 'string' },
     report: { type: 'boolean' },
   },
 });
@@ -651,6 +664,88 @@ try {
       ids.map((sourceId) => ({ key: `source:${sourceId}`, input: { sourceId, ask: !!values.ask } })),
       { ask: !!values.ask, again: !!values.again },
     );
+  } else if (command === 'links' && values.missing) {
+    // Step 19's list: every cited case the library does not hold, one row a case, Constitutional Law first; and what
+    // loading them would cost, from measured rates. Reads only.
+    const works = await missingWorks(library);
+    const out = path.resolve(process.env.INIT_CWD ?? process.cwd(), values.out ?? 'missing-cases.csv');
+    const cell = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    fs.writeFileSync(
+      out,
+      [
+        'rank,name,year,court,cited_by_constitutional_judgments,cited_by_judgments,probably_held_already,reporters_words,report_numbers',
+        ...works.map((w, i) =>
+          [
+            i + 1,
+            cell(w.name ?? '(no name printed)'),
+            w.year ?? '',
+            w.court,
+            w.citedByConstitutional,
+            w.citedBy,
+            w.probablyHeld ? 'yes' : '',
+            cell(
+              Object.entries(w.treatments)
+                .map(([t, n]) => `${t}: ${n}`)
+                .join('; '),
+            ),
+            cell(w.ids.join(' ')),
+          ].join(','),
+        ),
+      ].join('\n') + '\n',
+    );
+    const count = (f: (w: MissingWork) => boolean) => works.filter(f).length;
+    console.log(`${works.length} cited cases not in the library; written to ${out}`);
+    console.log(
+      `  Supreme Court ${count((w) => w.court === 'supreme_court')} (of them ${count((w) => w.probablyHeld)} of 2018 or later: most likely held already under another number, to match, not load); High Courts ${count((w) => w.court === 'high_court')}; not known (foreign, unreported) ${count((w) => w.court === 'unknown')}`,
+    );
+    console.log(
+      `  cited by at least one judgment applying an Article of the Constitution: ${count((w) => w.citedByConstitutional > 0)}; marked "overruled" by a reporter somewhere: ${count((w) => Object.keys(w.treatments).some((t) => t.includes('overrul')))}`,
+    );
+    // Measured rates (2026-12-31): Kanoon US$0.006 a request (a search and the document, sometimes a second search);
+    // Claude by batch per judgment: labels US$6.61 for the step-17 batches over the judgments they covered, opinion
+    // check US$0.854 for 2,794 judgments; Voyage tokens from the judgments' own size (about 2.5 characters a token, 7%
+    // over in step 17). Cited classics are longer than the average judgment: sizes of held judgments cited at least
+    // 10 times stand in for them.
+    const size = (
+      await library.query<{ all_chars: string; famous_chars: string | null; judgments: string }>(
+        `with sz as (select c.source_id, sum(length(c.text)) as chars from chunks c join sources s on s.id = c.source_id
+                      where s.type = 'judgment' and s.status <> 'retired' group by c.source_id),
+              famous as (select to_source as id from source_links where kind = 'cites' and to_source is not null
+                          group by to_source having count(distinct from_source) >= 10)
+         select avg(chars) as all_chars, (select avg(chars) from sz join famous f on f.id = sz.source_id) as famous_chars,
+                count(*) as judgments from sz`,
+      )
+    ).rows[0]!;
+    const avgChars = Number(size.all_chars);
+    const chars = Number(size.famous_chars ?? size.all_chars);
+    const ratio = chars / avgChars;
+    const perCase = {
+      kanoon: 0.006 * 2.5,
+      voyage: (chars / 2.5) * 1.07,
+      labels: (6.61 / Number(size.judgments)) * ratio,
+      opinions: (0.854 / 2794) * ratio,
+    };
+    const loadable = works.filter((w) => w.court === 'supreme_court' && !w.probablyHeld);
+    console.log(
+      `\nEstimate per case (Supreme Court, not held): about ${Math.round(chars).toLocaleString()} characters (held judgments cited 10+ times; the average judgment is ${Math.round(avgChars).toLocaleString()}); Kanoon US$${perCase.kanoon.toFixed(3)}, Voyage ${Math.round(perCase.voyage).toLocaleString()} tokens, Claude by batch US$${(perCase.labels + perCase.opinions).toFixed(4)}`,
+    );
+    console.log('  round                          cases   Kanoon US$   Claude US$   Voyage tokens');
+    for (const [label, n] of [
+      ['top 50', 50],
+      ['top 200', 200],
+      ['top 1,000', 1000],
+      ['all cited by constitutional judgments', loadable.filter((w) => w.citedByConstitutional > 0).length],
+      ['all Supreme Court cases not held', loadable.length],
+    ] as [string, number][]) {
+      const k = Math.min(n, loadable.length);
+      console.log(
+        `  ${label.padEnd(30)} ${String(k).padStart(6)} ${(k * perCase.kanoon).toFixed(2).padStart(12)} ${(k * (perCase.labels + perCase.opinions)).toFixed(2).padStart(12)} ${Math.round(
+          k * perCase.voyage,
+        )
+          .toLocaleString()
+          .padStart(15)}`,
+      );
+    }
   } else if (command === 'links' && (values.report || values.match)) {
     if (values.match) {
       const t = Date.now();
