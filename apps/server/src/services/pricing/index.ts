@@ -35,7 +35,7 @@ const KANOON_PRICES_INR = {
 } as const;
 export type KanoonCall = keyof typeof KANOON_PRICES_INR;
 /** Rupees per US dollar, only to put rupee bills into the US$ usage log; approximate by design. */
-const INR_PER_USD = 85;
+export const INR_PER_USD = 85;
 
 const warned = new Set<string>();
 function unknown(kind: string, model: string, fallback: string) {

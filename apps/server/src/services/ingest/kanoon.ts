@@ -8,7 +8,14 @@
  */
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
-import { casePartyWords, identifyCourt, kanoonToJudgment, splitJudgment, type HeldCase } from '@nyaai/legal';
+import {
+  casePartyWords,
+  citesOneOf,
+  identifyCourt,
+  kanoonToJudgment,
+  splitJudgment,
+  type HeldCase,
+} from '@nyaai/legal';
 import { PROMPTS, fence } from '@nyaai/prompts';
 import type pg from 'pg';
 import type { Gateway } from '../llm-gateway/index.ts';
@@ -32,6 +39,19 @@ export interface KanoonIngestResult extends FinishResult {
 }
 
 export const kanoonUrl = (tid: number | string) => `https://indiankanoon.org/doc/${tid}/`;
+
+/** The downloaded document does not carry any of the report numbers of the case it was fetched for (step 19). */
+export class NotTheCitedCaseError extends Error {
+  constructor(
+    readonly tid: number,
+    readonly printed: string[],
+  ) {
+    super(
+      `Kanoon document ${tid} does not carry the case's report numbers (it prints: ${printed.join('; ') || 'none'}); not loaded.`,
+    );
+    this.name = 'NotTheCitedCaseError';
+  }
+}
 
 /** The case is already in the library, under another copy. */
 export class AlreadyHeldError extends Error {
@@ -108,7 +128,12 @@ export async function fullCaseName(
 export async function ingestKanoonJudgment(
   tid: number,
   deps: KanoonIngestDeps,
-  opts: { knownName?: string; nameVerified?: boolean } = {},
+  opts: {
+    knownName?: string;
+    nameVerified?: boolean;
+    /** Load it only if one of its own report numbers is one of these (a cited case found by name and year only). */
+    mustCite?: { ids: string[]; supremeCourt: boolean };
+  } = {},
 ): Promise<KanoonIngestResult> {
   const { library } = deps;
   const url = kanoonUrl(tid);
@@ -119,13 +144,16 @@ export async function ingestKanoonJudgment(
   if (holder) throw new AlreadyHeldError(holder);
   await deps.progress?.('reading');
   const doc = await deps.kanoon.doc(tid);
+  const input = kanoonToJudgment(doc);
+  // Checked before anything is kept: a document that is not the case leaves no trace.
+  if (opts.mustCite && !citesOneOf(input.citations, opts.mustCite.ids, opts.mustCite.supremeCourt))
+    throw new NotTheCitedCaseError(tid, input.citations);
   const raw = JSON.stringify(doc);
   const hash = sha256(doc.doc);
   const key = `sources/indian_kanoon/${hash}.json`;
   if (!(await deps.storage.exists(key))) await deps.storage.put(key, new TextEncoder().encode(raw), 'application/json');
 
   await deps.progress?.('cleaning');
-  const input = kanoonToJudgment(doc);
   const split = splitJudgment(input);
   const court = identifyCourt(input.court);
   const opening = split.chunks

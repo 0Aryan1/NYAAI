@@ -128,7 +128,7 @@ export function libraryActName(title: string): string {
     .trim();
 }
 
-const PARTY_NOISE = new Set([
+export const PARTY_NOISE = new Set([
   'the',
   'state',
   'union',

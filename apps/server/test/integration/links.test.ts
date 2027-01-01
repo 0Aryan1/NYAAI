@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { PdfLine, PdfLines } from '@nyaai/legal';
-import { buildLinks, matchLinks } from '../../src/services/ingest/links.ts';
+import { buildLinks, matchLinks, missingWorks } from '../../src/services/ingest/links.ts';
 import type { Storage } from '../../src/services/storage/index.ts';
 import { sharedLibraryId } from '../helpers.ts';
 
@@ -228,5 +228,32 @@ describe.skipIf(!up)('the citation map (integration)', () => {
     const editorial = (await linksOf(citing)).filter((l) => l.kind === 'cites' && l.found_by === 'editorial');
     expect(editorial).toHaveLength(1);
     expect(editorial[0]!.to_source).toBe(held);
+  });
+
+  it('lists a missing case once when rows share a report number and agree on the name, even beside a misprint', async () => {
+    // Bhajan Lal's shape (2027-01-01): one row carries two SCC numbers of one series (a misprint), so the numbers
+    // alone are not trusted to join it; the other row shares its SCR number. Same name: one case.
+    const id = (scheme: string, normalized: string) => ({ scheme, value: normalized, normalized });
+    const scr = id('scr', `1890-supp3-${n}`);
+    const rows: [string, object[]][] = [
+      [
+        'Numbatbury State v. Bilbyvale Lal',
+        [id('air', `1890-sc-${n}`), id('scc', `1890-1-${n}`), id('scc', `1890-supp1-${n}`), scr],
+      ],
+      ['State of Numbatbury v. Ch. Bilbyvale Lal', [id('air', `1890-sc-${n + 1}`), scr]],
+    ];
+    for (const [name, ids] of rows)
+      await owner.query(
+        `insert into source_links (college_id, from_source, to_text, kind, found_by, to_ids, cited_name, unresolved)
+         values ($1, $2, $3, 'cites', 'code', $4, $3, 'not_held')`,
+        [globalId, other, name, JSON.stringify(ids)],
+      );
+    const mine = (await missingWorks(library)).filter((w) =>
+      w.ids.some((i) => i.endsWith(`-${n}`) && i.startsWith('scr:1890-supp3')),
+    );
+    expect(mine).toHaveLength(1);
+    expect(mine[0]!.ids).toEqual(
+      expect.arrayContaining([`air:1890-sc-${n}`, `air:1890-sc-${n + 1}`, `scr:1890-supp3-${n}`]),
+    );
   });
 });

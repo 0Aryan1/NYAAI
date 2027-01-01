@@ -18,7 +18,7 @@ import { parseConfig } from '../../src/config.ts';
 import type { IndiaCode, IndiaCodeAct } from '../../src/services/india-code/index.ts';
 import type { Kanoon } from '../../src/services/kanoon/index.ts';
 import { createGapLookup, recordGap, searchWithLookup, type LookupDeps } from '../../src/services/lookup/index.ts';
-import { AlreadyHeldError, ingestKanoonJudgment } from '../../src/services/ingest/kanoon.ts';
+import { AlreadyHeldError, NotTheCitedCaseError, ingestKanoonJudgment } from '../../src/services/ingest/kanoon.ts';
 import { keepReplacedCopy } from '../../src/services/ingest/judgment-pdf.ts';
 import { createStorage } from '../../src/services/storage/index.ts';
 import { noUsage } from '../../src/services/usage/index.ts';
@@ -464,5 +464,19 @@ describe.skipIf(!up)('library gaps and trusted-source lookup (integration)', () 
       { url: kanoonUrl },
     ]);
     expect(kanoonStep(await lookup(4))).toMatchObject({ outcome: 'skipped' });
+  });
+
+  it('a cited case found by name only is not loaded when the document does not carry its report numbers', async () => {
+    // Step 19's guard: the fake document prints no report number, so it cannot be the case cited as [1890] 1 SCR 1.
+    const other = tid + 1;
+    await expect(
+      ingestKanoonJudgment(
+        other,
+        { ...deps, kanoon: fakeKanoon, storage: deps.storage },
+        { mustCite: { ids: ['scr:1890-1-1'], supremeCourt: true } },
+      ),
+    ).rejects.toBeInstanceOf(NotTheCitedCaseError);
+    const kept = await owner.query('select 1 from sources where url = $1', [`https://indiankanoon.org/doc/${other}/`]);
+    expect(kept.rowCount).toBe(0);
   });
 });

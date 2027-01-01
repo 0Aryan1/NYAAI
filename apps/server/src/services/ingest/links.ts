@@ -527,6 +527,9 @@ export interface MissingWork extends CitedWork {
   citedByConstitutional: number;
   /** Which court, from its report numbers: an SC series, a High Court's, or not known. */
   court: 'supreme_court' | 'high_court' | 'unknown';
+  /** How many judgments print each of its report numbers: which decision of a matter they mean (TMA Pai: 1993's
+   * order or 2002's judgment). */
+  idCites: Record<string, number>;
   /** A Supreme Court case of 2018 or later: most likely held already under another number, not truly missing. */
   probablyHeld: boolean;
   /** The reporters' words printed for it, counted ("relied on": 12, "overruled": 1). A hint, not its status. */
@@ -577,14 +580,29 @@ export async function missingWorks(db: Db): Promise<MissingWork[]> {
   );
   const works = new Map<
     string,
-    { names: Map<string, number>; ids: Set<string>; by: Set<string>; treatments: Map<string, Set<string>> }
+    {
+      names: Map<string, number>;
+      ids: Set<string>;
+      by: Set<string>;
+      idBy: Map<string, Set<string>>;
+      treatments: Map<string, Set<string>>;
+    }
   >();
   for (const r of links) {
     if (!r.ids.length) continue;
     const root = same.find(r.ids[0]!);
-    const w = works.get(root) ?? { names: new Map(), ids: new Set(), by: new Set(), treatments: new Map() };
+    const w = works.get(root) ?? {
+      names: new Map(),
+      ids: new Set(),
+      by: new Set(),
+      idBy: new Map(),
+      treatments: new Map(),
+    };
     works.set(root, w);
-    for (const id of r.ids) w.ids.add(id);
+    for (const id of r.ids) {
+      w.ids.add(id);
+      w.idBy.set(id, (w.idBy.get(id) ?? new Set()).add(r.from_source));
+    }
     w.by.add(r.from_source);
     if (r.cited_name) w.names.set(r.cited_name, (w.names.get(r.cited_name) ?? 0) + 1);
     if (r.treatment) {
@@ -592,7 +610,31 @@ export async function missingWorks(db: Db): Promise<MissingWork[]> {
       w.treatments.set(t, (w.treatments.get(t) ?? new Set()).add(r.from_source));
     }
   }
-  return [...works.values()]
+  // Rows the numbers alone kept apart (a misprinted number beside a good one makes `sameCases` distrust the group)
+  // are one case when they share a report number and their names agree: two keys, as everywhere in the map.
+  const list = [...works.values()];
+  const parent = list.map((_, i) => i);
+  const root = (i: number): number => (parent[i] === i ? i : (parent[i] = root(parent[i]!)));
+  const byId = new Map<string, number[]>();
+  list.forEach((w, i) => w.ids.forEach((id) => byId.set(id, [...(byId.get(id) ?? []), i])));
+  for (const group of byId.values())
+    for (const i of group.slice(1)) {
+      const [a, b] = [bestName(list[group[0]!]!.names), bestName(list[i]!.names)];
+      // The strict name test here (not `namesAgree`'s shared word): joining two rows is not checked again later.
+      if (a && b && (sameParties(a, b) || partyNamedIn(a, b) || partyNamedIn(b, a))) parent[root(i)] = root(group[0]!);
+    }
+  const merged = new Map<number, (typeof list)[number]>();
+  list.forEach((w, i) => {
+    const r = root(i);
+    const into = merged.get(r);
+    if (!into) return void merged.set(r, w);
+    w.ids.forEach((id) => into.ids.add(id));
+    w.by.forEach((id) => into.by.add(id));
+    w.idBy.forEach((by, id) => into.idBy.set(id, new Set([...(into.idBy.get(id) ?? []), ...by])));
+    w.names.forEach((n, name) => into.names.set(name, (into.names.get(name) ?? 0) + n));
+    w.treatments.forEach((by, t) => into.treatments.set(t, new Set([...(into.treatments.get(t) ?? []), ...by])));
+  });
+  return [...merged.values()]
     .map((w) => {
       const ids = [...w.ids].sort();
       const year = earliestYear(ids);
@@ -601,6 +643,7 @@ export async function missingWorks(db: Db): Promise<MissingWork[]> {
         name: bestName(w.names),
         ids,
         citedBy: w.by.size,
+        idCites: Object.fromEntries([...w.idBy].map(([id, by]) => [id, by.size])),
         year,
         citedByConstitutional: [...w.by].filter((id) => constitutional.has(id)).length,
         court,
