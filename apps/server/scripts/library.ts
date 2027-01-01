@@ -2,6 +2,8 @@
  * Library CLI (development and library-editor support). Runs as nyaai_library, like the worker.
  *   pnpm library finish --all                 stages 5–7 (label, embed, gate) for every source still processing
  *   pnpm library finish --source <uuid>       the same for one source
+ * Claude is never asked live while loading unless a command is given --live (owner, 2027-01-02): a load's labels and
+ * opinion checks wait for a batch at half price (relabel --all --batch, opinions --batch); --no-label is the default.
  *   pnpm library finish … --no-label          without the online labeller: paragraphs the rules could not place
  *                                             stay "not sure" for `relabel --batch` (half price); embedding only
  *   pnpm library relabel (--all | --source <uuid>)
@@ -209,6 +211,7 @@ const { values } = parseArgs({
     match: { type: 'boolean' },
     missing: { type: 'boolean' },
     'check-kanoon': { type: 'boolean' },
+    live: { type: 'boolean' },
     out: { type: 'string' },
     report: { type: 'boolean' },
   },
@@ -249,7 +252,9 @@ const deps = {
   progress: (s: string) => void process.stdout.write(`  ${s}…\n`),
 };
 
-const adapters = loadAdapters(config, { library, progress: deps.progress, voyageAllowance }, { dry: values.dry });
+// Library loads ask Claude live only with --live; otherwise their labels and opinion checks wait for a batch.
+const live = !!values.live;
+const adapters = loadAdapters(config, { library, progress: deps.progress, voyageAllowance }, { dry: values.dry, live });
 const usd = (micro: number) => `US$${(micro / 1e6).toFixed(4)}`;
 const ago = (d: Date) => d.toISOString().slice(0, 16).replace('T', ' ');
 
@@ -269,7 +274,28 @@ async function runCli(adapter: string, items: LoadItem[], args: Record<string, u
     { usage, log: (l) => console.log(l), parallel, limits },
   );
   printSummary(s);
+  if (!live && s.counts.done > 0) await printBatchWaiting();
   return s;
+}
+
+/** What a load without --live left for a batch (half price), and the commands that send it. */
+async function printBatchWaiting(): Promise<void> {
+  const r = (
+    await library.query<{ paragraphs: number; judgments: number; opinions: number }>(
+      `select (select count(*)::int from chunks c join sources s on s.id = c.source_id
+                where s.type = 'judgment' and s.status <> 'retired' and not s.roles_sampled
+                  and c.kind <> 'headnote' and c.para_role = 'unknown') as paragraphs,
+              (select count(distinct c.source_id)::int from chunks c join sources s on s.id = c.source_id
+                where s.type = 'judgment' and s.status <> 'retired' and not s.roles_sampled
+                  and c.kind <> 'headnote' and c.para_role = 'unknown') as judgments,
+              (select count(*)::int from sources
+                where type = 'judgment' and status <> 'retired' and opinions_check = 'pending') as opinions`,
+    )
+  ).rows[0]!;
+  if (!r.paragraphs && !r.opinions) return;
+  console.log(
+    `Waiting for a batch (half price; no Claude was asked live): ${r.paragraphs} "not sure" paragraph(s) in ${r.judgments} judgment(s), ${r.opinions} opinion check(s). Price them: pnpm library relabel --all --estimate and opinions --estimate; send: relabel --all --batch and opinions --batch.`,
+  );
 }
 
 function qualityLine(q: Partial<RunQuality>): string | null {
@@ -545,6 +571,7 @@ try {
   } else if (command === 'lookup') {
     const lookup = createGapLookup({
       ...deps,
+      gateway: live ? deps.gateway : null,
       storage: storageFrom(config),
       kanoon: config.INDIAN_KANOON_TOKEN ? kanoonFrom(config, usage) : null,
       indiaCode: indiaCodeFrom(config),

@@ -138,11 +138,19 @@ export function loadAdapters(
     /** Shared by every item's Voyage client: the run stops when it is spent (`--max-voyage-tokens`). */
     voyageAllowance?: TokenAllowance;
   },
-  opts: { dry?: boolean } = {},
+  opts: {
+    dry?: boolean;
+    /**
+     * Ask Claude while loading (full price). Off by default (owner, 2027-01-02): nobody waits on a library load, so
+     * its labels and opinion checks go later by batch at half price (`relabel --all --batch`, `opinions --batch`);
+     * a load never pays full price because someone forgot a switch.
+     */
+    live?: boolean;
+  } = {},
 ): Record<string, Adapter> {
   const { library } = base;
   const storage = base.storage ?? storageFrom(config);
-  const gateway = gatewayFrom(config);
+  const gateway = opts.live ? gatewayFrom(config) : null;
   const escr: Escr = base.escr ?? escrFrom(storage, config);
   const indiaCode = indiaCodeFrom(config);
   /** What finishing a source needs, with this item's usage sink. */
@@ -169,6 +177,11 @@ export function loadAdapters(
       ),
     );
   const needGateway = () => {
+    if (!opts.live)
+      throw Object.assign(
+        new Error('Asks Claude now, at full price: add --live, or send it by batch at half price (--batch)'),
+        { code: 'NOT_LIVE' },
+      );
     if (!gateway)
       throw Object.assign(new Error('Needs ANTHROPIC_API_KEY (with credits): it asks the labeller'), {
         code: 'NO_KEY',
