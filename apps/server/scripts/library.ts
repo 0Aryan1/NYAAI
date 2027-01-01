@@ -671,73 +671,91 @@ try {
     // Before loading step 19's cases: is each of the first n on Indian Kanoon, and is it surely the case? Two keys
     // (`findCitedCase`): the official report by report number, then Kanoon's document by the official decision date;
     // without an official report, name and year make only a candidate, loaded later only if its own report numbers
-    // agree. Searches only (at most three a case); nothing is downloaded or stored.
+    // agree. Searches only (at most three a case); nothing is downloaded or stored. Each row is written as soon as it
+    // is found, and a case already in the file (by its report numbers) is not searched again: a run that stops
+    // (Kanoon dropped the connection after about 140 searches, 2027-01-01) resumes without paying twice.
     const n = Math.min(Number(values.limit ?? 50) || 50, 200);
     const works = (await missingWorks(library)).slice(0, n);
+    const out = path.resolve(process.env.INIT_CWD ?? process.cwd(), values.out ?? 'missing-cases-kanoon-check.csv');
+    const HEADER =
+      'rank,our_name,our_year,outcome,kanoon_title,kanoon_date,kanoon_link,official_report_title,official_report_citation,note,searches,report_numbers';
+    const cell = (v: string) => `"${v.replace(/"/g, '""')}"`;
+    const cellsOf = (line: string) => [...line.matchAll(/"((?:[^"]|"")*)"/g)].map((m) => m[1]!.replace(/""/g, '"'));
+    const done = new Map<string, string[]>();
+    if (fs.existsSync(out)) {
+      const [head, ...lines] = fs.readFileSync(out, 'utf8').split('\n').filter(Boolean);
+      if (head !== HEADER) throw new Error(`${out} is not a check file of this form; give another --out.`);
+      for (const line of lines) {
+        const r = cellsOf(line);
+        if (r.length === 12) done.set(r[11]!, r);
+      }
+    } else fs.writeFileSync(out, HEADER + '\n');
+    const seen = new Map<number, number>();
+    for (const r of done.values()) {
+      const tid = Number(/\/doc\/(\d+)\//.exec(r[6]!)?.[1]);
+      if (tid && !seen.has(tid)) seen.set(tid, Number(r[0]));
+    }
     const kanoon = kanoonFrom(config, usage);
     const escr = escrFrom(storageFrom(config), config);
-    const seen = new Map<number, number>();
-    const rows: string[][] = [];
     let searches = 0;
     const count: Record<string, number> = {};
     for (const [i, w] of works.entries()) {
       const rank = i + 1;
-      const name = w.name?.replace(/\s+vs\.?\s+/i, ' v. ').trim() ?? null;
-      if (!name || !/\s(?:v\.?|vs\.?|versus)\s|^in\s+re\b/i.test(name)) {
-        count.no_name = (count.no_name ?? 0) + 1;
-        rows.push([String(rank), name ?? '', String(w.year ?? ''), 'no_name', '', '', '', '', '', '', '0']);
+      const key = w.ids.join(' ');
+      const before = done.get(key);
+      if (before) {
+        count[before[3]!] = (count[before[3]!] ?? 0) + 1;
         continue;
       }
-      const f = await findCitedCase(
-        { name, year: w.year, ids: w.ids, idCites: w.idCites, supremeCourt: w.court === 'supreme_court' },
-        { kanoon, escr },
-      );
-      searches += f.searches;
-      const earlier = f.hit ? seen.get(f.hit.tid) : undefined;
-      if (f.hit && earlier === undefined) seen.set(f.hit.tid, rank);
-      const outcome = earlier !== undefined ? 'same_case_as_earlier_row' : f.outcome;
-      count[outcome] = (count[outcome] ?? 0) + 1;
-      const note =
-        earlier !== undefined
-          ? `same case as #${earlier}`
-          : f.outcome === 'candidate'
-            ? 'no official report to check against: loaded only if its own report numbers match'
-            : f.outcome === 'not_found'
-              ? `not found; Kanoon's first hits: ${f.seen.join(' | ')}`
-              : '';
-      rows.push([
-        String(rank),
-        name,
-        String(w.year ?? ''),
-        outcome,
-        f.hit?.title ?? '',
-        f.hit?.publishdate ?? '',
-        f.hit ? kanoonUrl(f.hit.tid) : '',
-        f.official?.title ?? '',
-        f.official ? [f.official.citation, f.official.neutralCitation].filter(Boolean).join('; ') : '',
-        note,
-        String(f.searches),
-      ]);
-      console.log(
-        `${String(rank).padStart(3)}. ${name.slice(0, 55).padEnd(55)} ${outcome.padEnd(12)} ${f.hit ? f.hit.title.slice(0, 60) : ''}${note && f.hit ? `  [${note}]` : ''}`,
-      );
+      const name = w.name?.replace(/\s+vs\.?\s+/i, ' v. ').trim() ?? null;
+      let row: string[];
+      if (!name || !/\s(?:v\.?|vs\.?|versus)\s|^in\s+re\b/i.test(name)) {
+        row = [String(rank), name ?? '', String(w.year ?? ''), 'no_name', '', '', '', '', '', '', '0', key];
+      } else {
+        const f = await findCitedCase(
+          { name, year: w.year, ids: w.ids, idCites: w.idCites, supremeCourt: w.court === 'supreme_court' },
+          { kanoon, escr },
+        );
+        searches += f.searches;
+        const earlier = f.hit ? seen.get(f.hit.tid) : undefined;
+        if (f.hit && earlier === undefined) seen.set(f.hit.tid, rank);
+        const outcome = earlier !== undefined ? 'same_case_as_earlier_row' : f.outcome;
+        const note =
+          earlier !== undefined
+            ? `same case as #${earlier}`
+            : f.outcome === 'candidate'
+              ? 'no official report to check against: loaded only if its own report numbers match'
+              : f.outcome === 'not_found'
+                ? `not found; Kanoon's first hits: ${f.seen.join(' | ')}`
+                : '';
+        row = [
+          String(rank),
+          name,
+          String(w.year ?? ''),
+          outcome,
+          f.hit?.title ?? '',
+          f.hit?.publishdate ?? '',
+          f.hit ? kanoonUrl(f.hit.tid) : '',
+          f.official?.title ?? '',
+          f.official ? [f.official.citation, f.official.neutralCitation].filter(Boolean).join('; ') : '',
+          note,
+          String(f.searches),
+          key,
+        ];
+        console.log(
+          `${String(rank).padStart(3)}. ${name.slice(0, 55).padEnd(55)} ${outcome.padEnd(12)} ${f.hit ? f.hit.title.slice(0, 60) : ''}${note && f.hit ? `  [${note}]` : ''}`,
+        );
+      }
+      fs.appendFileSync(out, row.map(cell).join(',') + '\n');
+      count[row[3]!] = (count[row[3]!] ?? 0) + 1;
     }
-    const out = path.resolve(process.env.INIT_CWD ?? process.cwd(), values.out ?? 'missing-cases-kanoon-check.csv');
-    const cell = (v: string) => `"${v.replace(/"/g, '""')}"`;
-    fs.writeFileSync(
-      out,
-      [
-        'rank,our_name,our_year,outcome,kanoon_title,kanoon_date,kanoon_link,official_report_title,official_report_citation,note,searches',
-        ...rows.map((r) => r.map(cell).join(',')),
-      ].join('\n') + '\n',
-    );
     const usd = (searches * kanoonCallMicroUsd('search')) / 1_000_000;
     console.log(
-      `\n${works.length} cases: ${Object.entries(count)
+      `\n${works.length} cases (${done.size} from an earlier run, not searched again): ${Object.entries(count)
         .map(([k, v]) => `${k} ${v}`)
-        .join(
-          ', ',
-        )}. ${searches} searches, about Rs ${(usd * INR_PER_USD).toFixed(2)} (US$${usd.toFixed(2)}). Written to ${out}`,
+        .join(', ')}. This run: ${searches} searches, about Rs ${(usd * INR_PER_USD).toFixed(2)} (US$${usd.toFixed(
+        2,
+      )}). Written to ${out}`,
     );
   } else if (command === 'links' && values.missing) {
     // Step 19's list: every cited case the library does not hold, one row a case, Constitutional Law first; and what

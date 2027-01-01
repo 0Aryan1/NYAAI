@@ -16,7 +16,34 @@ export interface KanoonConfig {
   /** Cost per call in micro-USD, for the usage log; by default Kanoon's price list (services/pricing). */
   searchCostMicroUsd?: number;
   docCostMicroUsd?: number;
+  /** Waits between attempts and for the next free slot (tests pass a fake). */
+  sleep?: (ms: number) => Promise<void>;
+  /** The clock for the request spacing (tests pass a fake). */
+  now?: () => number;
+  /** Least time between two requests; Kanoon's limit by default. Tests pass 0. */
+  minIntervalMs?: number;
 }
+
+/**
+ * Kanoon's API allows one request a second (owner, 2027-01-02). Every request, first tries and retries alike, takes
+ * the next free slot on one schedule shared by every client in the process: loads running side by side, and the
+ * lookup inside a lecture build, together never ask faster than that.
+ */
+export const KANOON_MIN_INTERVAL_MS = 1000;
+let nextSlot = 0;
+
+async function waitForSlot(now: () => number, sleep: (ms: number) => Promise<void>, interval: number) {
+  if (interval <= 0) return;
+  const t = now();
+  const slot = Math.max(t, nextSlot);
+  nextSlot = slot + interval;
+  if (slot > t) await sleep(slot - t);
+}
+
+/** Attempts per request: a dropped connection, a rate limit (429) or a server error (5xx) is tried again after a pause;
+ * any other answer is final. Seen 2027-01-01: Kanoon closed the connection after about 140 quick searches. */
+const MAX_ATTEMPTS = 4;
+const RATE_LIMIT_WAIT_MS = 30_000;
 
 export interface KanoonHit {
   tid: number;
@@ -45,13 +72,32 @@ export function createKanoon(cfg: KanoonConfig, usage: UsageSink): Kanoon {
   const base = cfg.baseUrl ?? 'https://api.indiankanoon.org';
   const doFetch = cfg.fetchImpl ?? fetch;
 
+  const sleep = cfg.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const now = cfg.now ?? Date.now;
+  const interval = cfg.minIntervalMs ?? KANOON_MIN_INTERVAL_MS;
+
   async function post<T>(path: string, purpose: string, cost: number): Promise<T> {
-    const res = await doFetch(`${base}${path}`, {
-      method: 'POST',
-      headers: { authorization: `Token ${cfg.token}`, accept: 'application/json' },
-      signal: AbortSignal.timeout(90_000),
-    });
-    if (!res.ok) throw new KanoonError(`Indian Kanoon ${path.split('?')[0]} failed: HTTP ${res.status}`, res.status);
+    const name = path.split('?')[0];
+    let res: Response;
+    for (let attempt = 0; ; attempt++) {
+      const last = attempt === MAX_ATTEMPTS - 1;
+      await waitForSlot(now, sleep, interval);
+      try {
+        res = await doFetch(`${base}${path}`, {
+          method: 'POST',
+          headers: { authorization: `Token ${cfg.token}`, accept: 'application/json' },
+          signal: AbortSignal.timeout(90_000),
+        });
+      } catch (err) {
+        // The connection dropped or timed out: nothing was answered, so asking again is safe.
+        if (last) throw new KanoonError(`Indian Kanoon ${name} failed: ${(err as Error).message}`, 0);
+        await sleep(2000 * 2 ** attempt);
+        continue;
+      }
+      if (res.ok || last || (res.status !== 429 && res.status < 500)) break;
+      await sleep(res.status === 429 ? RATE_LIMIT_WAIT_MS : 2000 * 2 ** attempt);
+    }
+    if (!res.ok) throw new KanoonError(`Indian Kanoon ${name} failed: HTTP ${res.status}`, res.status);
     const body = (await res.json()) as T & { errmsg?: string };
     if (body.errmsg) throw new KanoonError(`Indian Kanoon: ${body.errmsg}`, 200);
     await usage({ provider: 'indian_kanoon', purpose, units: 1, costMicroUsd: cost });
