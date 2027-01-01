@@ -289,6 +289,7 @@ export async function answerQuestion(
         spans: spans.get(s.tag) ?? [],
         provisional: s.provisional,
         credit: s.credit ?? null,
+        creditLogo: s.creditLogo ?? null,
         permissionPending: s.permissionPending ?? false,
         caseStatus: (s.status.case as ExploreAnswer['sources'][number]['caseStatus']) ?? null,
       })),

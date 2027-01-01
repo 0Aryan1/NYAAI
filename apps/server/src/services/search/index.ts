@@ -71,6 +71,8 @@ export interface RetrievedSource {
   provisional: boolean;
   /** The exact credit its terms ask for, if any; and whether it is testing-only material (step 8). */
   credit?: string | null;
+  /** The logo its terms require beside the credit ('ikanoon'), by name; the web app holds the image. */
+  creditLogo?: string | null;
   permissionPending?: boolean;
   rerankScore: number | null;
   /** Relevance plus authority (court, bench, official copy, the court's own reasoning): what sources are ordered by. */
@@ -124,6 +126,7 @@ interface Row {
   roles_sampled: boolean;
   source_status: string;
   credit: string | null;
+  credit_logo: string | null;
   use_scope: string;
   case_status: string | null;
   court_level: string | null;
@@ -162,7 +165,7 @@ const FILTERS = `
 const ROW_COLUMNS = `c.id, c.source_id, c.parent_id, c.seq, c.kind, c.header, c.text, c.act_name, c.section, c.article, c.para_no,
   c.opinion, c.para_role, c.court, c.decided_on, c.law_status, c.source_type, c.status, s.origin, s.roles_sampled,
   s.status as source_status, cs.status as case_status, s.court_level, s.bench_size, c.visibility, s.credit,
-  s.use_scope::text as use_scope`;
+  library_credit_logo(s.origin, s.via, s.permission_ref) as credit_logo, s.use_scope::text as use_scope`;
 const ROW_JOINS = `join sources s on s.id = c.source_id left join case_status_v cs on cs.source_id = c.source_id`;
 
 /** Candidates each way (meaning, words) before fusing. */
@@ -444,6 +447,7 @@ async function expand(
       },
       provisional: row.status === 'provisional' || row.source_status === 'provisional',
       credit: row.credit,
+      creditLogo: row.credit_logo,
       permissionPending: row.use_scope === 'testing_only',
       rerankScore: score,
       standing: standingOfRow(row, score),

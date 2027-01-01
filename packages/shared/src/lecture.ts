@@ -259,6 +259,8 @@ export const CitationSource = z.object({
   provisional: z.boolean(),
   /** The exact credit its terms ask for ("Supreme Court of India, Supreme Court Reports (eSCR); …"), if any. */
   credit: z.string().nullable().default(null),
+  /** The logo its terms require beside the credit, by name ('ikanoon'); shown unaltered (migration 0041). */
+  creditLogo: z.string().nullable().default(null),
   permissionPending: z.boolean().default(false),
   caseStatus: z.string().nullable(),
   checks: z.array(

@@ -288,6 +288,7 @@ export async function citationSource(c: pg.PoolClient, citationId: string): Prom
       source_type: string | null;
       source_status: string | null;
       credit: string | null;
+      credit_logo: string | null;
       use_scope: string | null;
       case_status: string | null;
       court_level: string | null;
@@ -298,7 +299,7 @@ export async function citationSource(c: pg.PoolClient, citationId: string): Prom
       source_relevance: string | null;
     }>(
       `select c.id, c.claim_text, c.span_text, c.source_label, c.chunk_id, c.checks, s.title, s.url, s.type::text source_type, s.status::text source_status, cs.status case_status,
-              s.credit, s.use_scope::text use_scope, s.court_level, s.bench_size, s.origin::text origin, k.para_role, k.kind::text kind, c.source_relevance
+              s.credit, library_credit_logo(s.origin, s.via, s.permission_ref) credit_logo, s.use_scope::text use_scope, s.court_level, s.bench_size, s.origin::text origin, k.para_role, k.kind::text kind, c.source_relevance
          from citations c left join sources s on s.id = c.source_id left join case_status_v cs on cs.source_id = c.source_id
          left join chunks k on k.id = c.chunk_id where c.id = $1`,
       [citationId],
@@ -318,6 +319,7 @@ export async function citationSource(c: pg.PoolClient, citationId: string): Prom
     url: row.url,
     provisional: row.source_status === 'provisional',
     credit: row.credit,
+    creditLogo: row.credit_logo,
     permissionPending: row.use_scope === 'testing_only',
     caseStatus: row.case_status,
     checks: row.checks.map((k) => ({ name: k.name, result: k.result as 'pass', detail: k.detail ?? null })),

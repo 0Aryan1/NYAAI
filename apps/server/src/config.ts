@@ -144,7 +144,6 @@ const Schema = z
     /** Largest Voyage embedding request in tokens; set ~8000 while the account is on reduced (no-card) limits. */
     VOYAGE_MAX_BATCH_TOKENS: z.coerce.number().int().positive().default(60_000),
     INDIAN_KANOON_TOKEN: optional,
-    KANOON_CACHE_DAYS: z.coerce.number().int().positive().default(30),
     PERPLEXITY_API_KEY: optional,
     WEB_ALLOWLIST: csv,
 

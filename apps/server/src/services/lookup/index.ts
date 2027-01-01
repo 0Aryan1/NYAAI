@@ -53,7 +53,6 @@ export interface LookupDeps extends FinishDeps {
   kanoon: Kanoon | null;
   indiaCode: IndiaCode | null;
   web: WebSearch | null;
-  cacheDays: number;
   /** Judgments loaded per topic gap (each costs a Kanoon document call plus labelling and embedding). */
   maxJudgments?: number;
   /** Don't start new work after this long; a lecture build aims to finish in 5 minutes. */
@@ -255,7 +254,6 @@ export function createGapLookup(deps: LookupDeps): GapLookup {
           ...deps,
           kanoon: deps.kanoon!,
           storage: deps.storage,
-          cacheDays: deps.cacheDays,
         });
         if (match?.kind === 'maybe' && match.held.sourceId !== r.sourceId) {
           await library.query('update sources set maybe_same_as = $2 where id = $1', [r.sourceId, match.held.sourceId]);

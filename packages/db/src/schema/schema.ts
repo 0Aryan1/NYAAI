@@ -1202,6 +1202,26 @@ export const sourceCopies = pgTable("source_copies", {
 	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"] }),
 ]);
 
+export const libraryTerms = pgTable("library_terms", {
+	key: text().primaryKey().notNull(),
+	licence: text().notNull(),
+	credit: text(),
+	useScope: useScope("use_scope").notNull(),
+	mayStore: boolean("may_store").default(true).notNull(),
+	mayAdapt: boolean("may_adapt").default(true).notNull(),
+	licenceEvidence: text("licence_evidence").notNull(),
+	checkedOn: date("checked_on"),
+	permissionRef: text("permission_ref"),
+	updatedAt: timestamp("updated_at", { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+	keepDays: integer("keep_days"),
+	creditLogo: text("credit_logo"),
+}, (table) => [
+	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"], using: sql`true`, withCheck: sql`true`  }),
+	pgPolicy("terms_library", { as: "permissive", for: "all", to: ["nyaai_library"] }),
+	pgPolicy("terms_read", { as: "permissive", for: "select", to: ["nyaai_app", "nyaai_worker"] }),
+	check("library_terms_keep_days_check", sql`keep_days > 0`),
+]);
+
 export const sourceIdentifiers = pgTable("source_identifiers", {
 	id: uuid().defaultRandom().primaryKey().notNull(),
 	collegeId: uuid("college_id").notNull(),
@@ -1330,23 +1350,6 @@ export const duplicatePairs = pgTable("duplicate_pairs", {
 	check("duplicate_pairs_signals_check", sql`signals <@ ARRAY['same_file'::text, 'same_text'::text, 'same_citation'::text, 'same_parties_date'::text, 'same_parties'::text, 'same_act'::text, 'same_title_date'::text, 'editor'::text]`),
 	check("duplicate_pairs_verdict_check", sql`verdict = ANY (ARRAY['open'::text, 'same'::text, 'different'::text])`),
 	check("duplicate_pairs_check", sql`keep_id <> other_id`),
-]);
-
-export const libraryTerms = pgTable("library_terms", {
-	key: text().primaryKey().notNull(),
-	licence: text().notNull(),
-	credit: text(),
-	useScope: useScope("use_scope").notNull(),
-	mayStore: boolean("may_store").default(true).notNull(),
-	mayAdapt: boolean("may_adapt").default(true).notNull(),
-	licenceEvidence: text("licence_evidence").notNull(),
-	checkedOn: date("checked_on"),
-	permissionRef: text("permission_ref"),
-	updatedAt: timestamp("updated_at", { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
-}, (table) => [
-	pgPolicy("owner_all", { as: "permissive", for: "all", to: ["nyaai_owner"], using: sql`true`, withCheck: sql`true`  }),
-	pgPolicy("terms_library", { as: "permissive", for: "all", to: ["nyaai_library"] }),
-	pgPolicy("terms_read", { as: "permissive", for: "select", to: ["nyaai_app", "nyaai_worker"] }),
 ]);
 
 export const ingestRuns = pgTable("ingest_runs", {

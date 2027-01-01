@@ -100,6 +100,8 @@ export const ExploreAnswer = z.object({
       spans: z.array(z.string()),
       provisional: z.boolean(),
       credit: z.string().nullable().default(null),
+      /** The logo its terms require beside the credit, by name ('ikanoon'); shown unaltered (migration 0041). */
+      creditLogo: z.string().nullable().default(null),
       permissionPending: z.boolean().default(false),
       caseStatus: CaseStatus.nullable(),
     }),

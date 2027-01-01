@@ -11,6 +11,7 @@ import { HighlightedPassage, Mark } from '@/shared/ui/highlighted-passage';
 import { highlight } from '@/shared/lib/highlight';
 import { CHECK_NAMES, shownChecks } from './source-checks';
 import { Pill } from '@/shared/ui/pill';
+import { CreditLogo } from '@/shared/ui/credit-logo';
 
 export function SourceDrawer({ citationId, onClose }: { citationId: string; onClose: () => void }) {
   const q = useQuery({
@@ -55,6 +56,7 @@ export function SourceDrawer({ citationId, onClose }: { citationId: string; onCl
       {d && (
         // Keyed by citation: a new line opens its source at the top, not where the last one was scrolled to.
         <div key={citationId} className="min-h-0 flex-1 space-y-4 relative overflow-y-auto pr-1">
+          <CreditLogo name={d.creditLogo} />
           {(d.provisional || d.permissionPending || live) && (
             <div className="flex flex-wrap gap-2">
               {d.provisional && <Pill tone="grey">Not yet reviewed by the library team</Pill>}

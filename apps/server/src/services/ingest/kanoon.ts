@@ -1,5 +1,6 @@
 /**
- * Load one judgment from Indian Kanoon into the shared library (F2, HLD D25): provisional, with `expires_at`.
+ * Load one judgment from Indian Kanoon into the shared library (F2, HLD D25): provisional until the editor checks it,
+ * kept as long as Kanoon's terms allow (`library_terms.keep_days`; null = permanently, migration 0041).
  * Stages 1–4 here (fetch, store, convert, split, metadata), then stages 5–7 in finish.ts.
  * Idempotent: the same Kanoon document (same content hash) updates the same source.
  * One case, one source: a Kanoon document whose link the library holds under another source (an official copy that
@@ -21,7 +22,6 @@ import { sha256 } from '../../lib/hash.ts';
 export interface KanoonIngestDeps extends FinishDeps {
   kanoon: Kanoon;
   storage: Storage;
-  cacheDays: number;
 }
 
 export interface KanoonIngestResult extends FinishResult {
@@ -153,7 +153,8 @@ export async function ingestKanoonJudgment(
         `insert into sources (college_id, visibility, type, origin, title, citation, court, court_level, bench_size, decided_on,
                               url, storage_key, content_hash, status, fetched_at, expires_at)
          values (global_college(), 'shared', 'judgment', 'indian_kanoon', $1, $2, $3, $4, $5, $6, $7, $8, $9, 'processing', now(),
-                 now() + make_interval(days => $10))
+                 -- as long as Kanoon's terms allow: no row or no keep_days means no limit
+                 (select now() + make_interval(days => t.keep_days) from library_terms t where t.key = 'indian_kanoon'))
          on conflict (origin, content_hash) do update
            set title = excluded.title, citation = excluded.citation, court = excluded.court, court_level = excluded.court_level,
                bench_size = excluded.bench_size, decided_on = excluded.decided_on, fetched_at = now(), expires_at = excluded.expires_at,
@@ -170,7 +171,6 @@ export async function ingestKanoonJudgment(
           url,
           key,
           hash,
-          deps.cacheDays,
         ],
       )
     ).rows[0]!.id;

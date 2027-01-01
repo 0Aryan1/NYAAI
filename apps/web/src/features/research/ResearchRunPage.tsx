@@ -13,6 +13,7 @@ import { HighlightedPassage } from '@/shared/ui/highlighted-passage';
 import { FlaggedLine } from '@/shared/ui/flagged-line';
 import { evidenceTone, sortEvidence, useBriefExport, type EvidenceSort } from './evidence';
 import { BUDGET_EXHAUSTED_TEXT } from '@/shared/lib/errors';
+import { CreditLogo, creditLogos } from '@/shared/ui/credit-logo';
 
 const STEPS: { key: ResearchRunView['status']; label: string }[] = [
   { key: 'planning', label: 'Planning: splitting your question into smaller ones' },
@@ -267,6 +268,14 @@ export function ResearchRunPage() {
                 </label>
               )}
             </div>
+            {/* Logos some sources' terms require on top of results that show their text ("powered by IKanoon"). */}
+            {creditLogos(brief.evidence).length > 0 && (
+              <div className="mb-3 flex flex-wrap gap-3">
+                {creditLogos(brief.evidence).map((n) => (
+                  <CreditLogo key={n} name={n} />
+                ))}
+              </div>
+            )}
             <ul className="space-y-3">
               {evidence.map((e) => {
                 const expanded = open === e.tag;

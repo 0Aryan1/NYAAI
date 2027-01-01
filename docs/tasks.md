@@ -189,7 +189,7 @@ See [BRD §12](specs/BRD.md). Copy items here as they become actionable.
 
 - [ ] Pilot teachers and courses (about 2 courses, 8 topics)
 - [ ] CNLU data-residency exception: who signs, and when
-- [ ] Indian Kanoon storage terms (decides `KANOON_CACHE_DAYS`)
+- [x] Indian Kanoon storage terms (2027-01-01: no time limit, "powered by IKanoon" logo required, non-commercial; migration 0041, `library_terms.keep_days` replaces `KANOON_CACHE_DAYS`)
 - [ ] Named law experts (library editor, criminal-law reviewer, gold-set authors, weekly checker)
 - [ ] Google OAuth client for the CNLU domain
 - [ ] 3 ready CNLU slide templates

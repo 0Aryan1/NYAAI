@@ -185,7 +185,6 @@ describe.skipIf(!up)('library gaps and trusted-source lookup (integration)', () 
       kanoon: fakeKanoon,
       indiaCode: fakeIndiaCode,
       web: fakeWeb,
-      cacheDays: 1,
     };
   });
 
@@ -387,7 +386,7 @@ describe.skipIf(!up)('library gaps and trusted-source lookup (integration)', () 
     expect(kanoonStep(byLink)).toMatchObject({ outcome: 'skipped' });
     expect(byLink.loadedSourceIds).toEqual([]);
     await expect(
-      ingestKanoonJudgment(tid, { ...deps, kanoon: fakeKanoon, storage: deps.storage, cacheDays: 1 }),
+      ingestKanoonJudgment(tid, { ...deps, kanoon: fakeKanoon, storage: deps.storage }),
     ).rejects.toBeInstanceOf(AlreadyHeldError);
 
     // 2. By case: without the link (an official copy loaded directly), parties + date + court still say "held".

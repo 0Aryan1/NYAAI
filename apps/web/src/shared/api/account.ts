@@ -5,6 +5,7 @@ import {
   ConsentStatus,
   JobAccepted,
   Me,
+  SourceCredits,
   type ProfileRequest,
   type StyleRequest,
 } from '@nyaai/shared';
@@ -22,6 +23,7 @@ export const accountApi = {
   saveStyle: (body: StyleRequest) => call<void>('PATCH', '/setup/style', { body }),
   setupProgress: (step: number) => call<void>('PATCH', '/setup/progress', { body: { step } }),
   finishSetup: () => call<void>('POST', '/setup/finish', { body: {} }),
+  sourceCredits: () => call('GET', '/about/sources', { parse: (v) => SourceCredits.parse(v) }),
   deleteMyData: (confirmEmail: string) =>
     call('POST', '/me/delete-data', { body: { confirmEmail }, parse: (v) => JobAccepted.parse(v) }),
 };
@@ -30,4 +32,5 @@ export const accountKeys = {
   me: ['me'] as const,
   consent: ['consent'] as const,
   authOptions: ['auth-options'] as const,
+  sourceCredits: ['source-credits'] as const,
 };

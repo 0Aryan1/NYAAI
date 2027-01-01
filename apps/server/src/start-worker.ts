@@ -66,7 +66,6 @@ export async function startWorker(config: Config, logger: Logger): Promise<Runni
     kanoon: config.INDIAN_KANOON_TOKEN && !config.E2E_FAKE_AI ? kanoonFrom(config, libraryUsage) : null,
     indiaCode: config.E2E_FAKE_AI ? null : indiaCodeFrom(config),
     web: config.E2E_FAKE_AI ? null : webSearchFrom(config, libraryUsage),
-    cacheDays: config.KANOON_CACHE_DAYS,
     budgetMs: config.LOOKUP_BUDGET_MS, // inside a lecture build: at most this long looking up sources per part
   });
   const conn = () => ({ connection: createRedis(config.REDIS_URL), prefix: config.QUEUE_PREFIX });
@@ -133,7 +132,6 @@ export async function startWorker(config: Config, logger: Logger): Promise<Runni
         web: config.E2E_FAKE_AI ? null : webSearchFrom(config, libraryUsage),
         usage: libraryUsage,
         embedModel: config.VOYAGE_EMBED_MODEL,
-        cacheDays: config.KANOON_CACHE_DAYS,
         worker,
         voyageFor: (u) => voyageFrom(config, u),
         kanoonFor: (u) => (config.INDIAN_KANOON_TOKEN && !config.E2E_FAKE_AI ? kanoonFrom(config, u) : null),

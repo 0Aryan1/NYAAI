@@ -83,6 +83,8 @@ export const EvidenceRow = z.object({
   provisional: z.boolean(),
   /** The exact credit its terms ask for, if any (step 8). */
   credit: z.string().nullable().default(null),
+  /** The logo its terms require beside the credit, by name ('ikanoon'); shown unaltered (migration 0041). */
+  creditLogo: z.string().nullable().default(null),
   /** Testing-only material shown before its permission arrived: labelled "permission pending". */
   permissionPending: z.boolean().default(false),
 });

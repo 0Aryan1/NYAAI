@@ -1,5 +1,5 @@
 /**
- * Indian Kanoon API (HLD D25: used only for gaps; content is provisional and expires after KANOON_CACHE_DAYS).
+ * Indian Kanoon API (HLD D25: used for gaps; texts kept as its terms allow, `library_terms`, migration 0041).
  * Queries are built only from a teacher's own words or a library editor's input, never from retrieved text, so
  * a planted instruction in a document can't send anything out (LLD §17.6 rule 2).
  */
@@ -7,12 +7,13 @@ import type { KanoonDoc } from '@nyaai/legal';
 import type { UsageSink } from '../usage/index.ts';
 import { stripTags } from '@nyaai/legal';
 import { ExternalServiceError } from '../../errors.ts';
+import { kanoonCallMicroUsd } from '../pricing/index.ts';
 
 export interface KanoonConfig {
   token: string;
   baseUrl?: string;
   fetchImpl?: typeof fetch;
-  /** Cost per call in micro-USD, for the usage log (Kanoon bills in rupees per request). */
+  /** Cost per call in micro-USD, for the usage log; by default Kanoon's price list (services/pricing). */
   searchCostMicroUsd?: number;
   docCostMicroUsd?: number;
 }
@@ -65,7 +66,7 @@ export function createKanoon(cfg: KanoonConfig, usage: UsageSink): Kanoon {
       }>(
         `/search/?formInput=${encodeURIComponent(q)}&pagenum=${opts.page ?? 0}`,
         'kanoon.search',
-        cfg.searchCostMicroUsd ?? 6_000,
+        cfg.searchCostMicroUsd ?? kanoonCallMicroUsd('search'),
       );
       return (r.docs ?? []).map((d) => ({
         tid: d.tid,
@@ -76,7 +77,7 @@ export function createKanoon(cfg: KanoonConfig, usage: UsageSink): Kanoon {
       }));
     },
     async doc(tid) {
-      return post<KanoonDoc>(`/doc/${tid}/`, 'kanoon.doc', cfg.docCostMicroUsd ?? 6_000);
+      return post<KanoonDoc>(`/doc/${tid}/`, 'kanoon.doc', cfg.docCostMicroUsd ?? kanoonCallMicroUsd('document'));
     },
   };
 }

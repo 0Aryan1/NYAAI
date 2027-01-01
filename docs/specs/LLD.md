@@ -1221,7 +1221,7 @@ Sent through `POST /events/product` (batched every 10 s) or emitted by the serve
 | `ANTHROPIC_API_KEY`, `MODEL_WRITER`, `MODEL_CHECKER`, `MODEL_SECOND_CHECK` | Model ids in config, so the week-2 switch (HLD D27) is a config change |
 | `VOYAGE_API_KEY`, `VOYAGE_EMBED_MODEL`, `VOYAGE_RERANK_MODEL`, `RERANK_MIN_SCORE` | `voyage-law-2`, `rerank-2.5`, `0.5` |
 | `COHERE_API_KEY` | Reranker fallback |
-| `INDIAN_KANOON_TOKEN`, `KANOON_CACHE_DAYS` | `30` until terms are confirmed |
+| `INDIAN_KANOON_TOKEN` | How long Kanoon texts are kept is `library_terms.keep_days` (null = permanently; terms read 2027-01-01, migration 0041) |
 | `PERPLEXITY_API_KEY`, `WEB_ALLOWLIST` | Week 2; domain allowlist |
 | `LANGFUSE_HOST`, `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `SENTRY_DSN` | Monitoring |
 | `FEATURE_FLAGS` | `coach,merge_split,web_search,whats_new,thorough_research` (off in week 1) |
@@ -1285,7 +1285,7 @@ The runner reports: planted errors caught (gate: 100%), correct claims wrongly f
 
 ### 16.5 Open items for the build
 
-- Indian Kanoon storage terms (decides whether `KANOON_CACHE_DAYS` stays 30).
+- ~~Indian Kanoon storage terms~~: read 2027-01-01; no time limit, the "powered by IKanoon" logo is required (migration 0041).
 - pgvector version on Neon (needs 0.8 or later for iterative scans).
 - The CNLU slide templates for the "ready" option (3 files from the design team or the college).
 - `RERANK_MIN_SCORE` and the yellow-point target tuned on the first week of real lectures.

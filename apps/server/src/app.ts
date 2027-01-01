@@ -21,6 +21,7 @@ import { authRouter } from './api/auth.ts';
 import { meRouter } from './api/me.ts';
 import { setupRouter } from './api/setup.ts';
 import { homeRouter } from './api/home.ts';
+import { aboutRouter } from './api/about.ts';
 import { libraryRouter } from './api/library.ts';
 import { notesRouter } from './api/notes.ts';
 import { accountRouter } from './api/account.ts';
@@ -137,6 +138,7 @@ export function createApp({ config, logger, pool, redis, queues, search, storage
     accountRouter(queues?.ops, storage),
     setupRouter(),
     homeRouter(),
+    aboutRouter(),
     libraryRouter(queues?.ingest, storage, config.JUDGMENT_UPLOAD_MAX_MB),
     notesRouter(queues?.ingest, storage),
     lecturesRouter(queues?.build, queues?.learn),

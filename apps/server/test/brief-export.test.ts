@@ -57,6 +57,7 @@ export const sampleRun: Pick<ResearchRunView, 'question' | 'scope' | 'brief' | '
         subQuestion: 1,
         provisional: false,
         credit: null,
+        creditLogo: null,
         permissionPending: false,
       },
       {
@@ -73,6 +74,7 @@ export const sampleRun: Pick<ResearchRunView, 'question' | 'scope' | 'brief' | '
         subQuestion: 2,
         provisional: true,
         credit: null,
+        creditLogo: null,
         permissionPending: false,
       },
     ],

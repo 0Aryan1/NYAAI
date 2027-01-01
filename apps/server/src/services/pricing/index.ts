@@ -21,6 +21,22 @@ const VOYAGE_PRICES: Record<string, number> = {
   'rerank-2.5-lite': 0.02,
 };
 
+/**
+ * Indian Kanoon: rupees per request (https://api.indiankanoon.org/pricing/, read 2027-01-01; prepaid, flat per call).
+ * Recorded at list price even while the non-commercial free credit (Rs 10,000 a month) pays for them, as free Voyage
+ * tokens are, so the usage log shows what a load would cost without it.
+ */
+const KANOON_PRICES_INR = {
+  search: 0.5,
+  originalDocument: 0.5,
+  document: 0.2,
+  fragment: 0.05,
+  metainfo: 0.02,
+} as const;
+export type KanoonCall = keyof typeof KANOON_PRICES_INR;
+/** Rupees per US dollar, only to put rupee bills into the US$ usage log; approximate by design. */
+const INR_PER_USD = 85;
+
 const warned = new Set<string>();
 function unknown(kind: string, model: string, fallback: string) {
   if (warned.has(`${kind}:${model}`)) return;
@@ -46,4 +62,9 @@ export function voyagePrice(model: string): number {
   const highest = Math.max(...Object.values(VOYAGE_PRICES));
   unknown('Voyage', model, `highest Voyage (${highest})`);
   return highest;
+}
+
+/** What one Indian Kanoon request costs, in micro-USD for the usage log. */
+export function kanoonCallMicroUsd(call: KanoonCall): number {
+  return Math.round((KANOON_PRICES_INR[call] / INR_PER_USD) * 1_000_000);
 }

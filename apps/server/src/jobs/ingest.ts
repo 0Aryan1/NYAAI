@@ -42,7 +42,6 @@ export interface IngestProcessorDeps {
   web: WebSearch | null;
   usage: UsageSink;
   embedModel: string;
-  cacheDays: number;
   /** Jobs acting for a teacher (her own notes) run as nyaai_worker with her identity. */
   worker?: pg.Pool;
   voyageFor?: (usage: UsageSink) => Voyage;
@@ -155,7 +154,6 @@ export function ingestProcessor(deps: IngestProcessorDeps) {
           kanoon,
           indiaCode: deps.indiaCode,
           web: deps.web,
-          cacheDays: deps.cacheDays,
           budgetMs: 60_000,
         });
         return findCourseSources(
@@ -178,7 +176,6 @@ export function ingestProcessor(deps: IngestProcessorDeps) {
           kanoon,
           indiaCode: deps.indiaCode,
           web: deps.web,
-          cacheDays: deps.cacheDays,
           budgetMs: INGEST_TIMEOUT_MS - 60_000,
         });
         return lookup.run(gapId, { force });
@@ -217,7 +214,6 @@ export function ingestProcessor(deps: IngestProcessorDeps) {
           ...finishDeps,
           kanoon,
           storage: deps.storage,
-          cacheDays: deps.cacheDays,
         });
       }
       if (job.name === 'ingest.finish') {

@@ -250,7 +250,6 @@ export function loadAdapters(
             ...depsFor(ctx.usage),
             kanoon: kanoonFrom(config, ctx.usage),
             storage,
-            cacheDays: config.KANOON_CACHE_DAYS,
           });
           return {
             outcome: 'loaded',
@@ -344,7 +343,7 @@ export function loadAdapters(
           const fromStorage = { search: async () => [], doc: async () => raw } satisfies Kanoon;
           const r = await ingestKanoonJudgment(
             tid,
-            { ...deps, kanoon: fromStorage, storage, cacheDays: config.KANOON_CACHE_DAYS },
+            { ...deps, kanoon: fromStorage, storage },
             { knownName: src.title, nameVerified: true },
           );
           return {
@@ -717,7 +716,7 @@ export function loadAdapters(
     try {
       r = await ingestKanoonJudgment(
         hit.tid,
-        { ...depsFor(ctx.usage), kanoon, storage, cacheDays: config.KANOON_CACHE_DAYS },
+        { ...depsFor(ctx.usage), kanoon, storage },
         { knownName: c.name, nameVerified: !c.titleWords?.length },
       );
     } catch (err) {

@@ -13,6 +13,7 @@ import { CaseStatusPill } from '@/shared/ui/case-status-pill';
 import { HighlightedPassage } from '@/shared/ui/highlighted-passage';
 import { FlaggedLine } from '@/shared/ui/flagged-line';
 import { errorText } from '@/shared/lib/errors';
+import { CreditLogo } from '@/shared/ui/credit-logo';
 
 /** One answered question: its lines (with the same yellow and grey marks as the Studio) and the sources they rest on. */
 function AnswerCard({ question, answer }: { question: string; answer: ExploreAnswer }) {
@@ -64,6 +65,7 @@ function AnswerCard({ question, answer }: { question: string; answer: ExploreAns
           className="mt-4 rounded-card border border-border bg-bg p-4 text-sm"
           aria-label={`Source: ${source.label}`}
         >
+          <CreditLogo name={source.creditLogo} className="mb-2" />
           <p className="mb-2 text-xs text-muted">
             {source.header}
             {source.provisional && ' · not yet reviewed by the library team'}

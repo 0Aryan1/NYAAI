@@ -19,7 +19,7 @@
  *                                             checked (nothing changes; about US$0.02 a run)
  *   pnpm library label-eval --rules           the same for the free wording rules (no AI; exits 2 on a dangerous
  *                                             mistake)
- *   pnpm library kanoon --tid 1214064 [--tid …]   load judgments from Indian Kanoon (provisional, expiring)
+ *   pnpm library kanoon --tid 1214064 [--tid …]   load judgments from Indian Kanoon (provisional until checked)
  *   pnpm library gaps [--state waiting|all|open|…]   the library-gap list, most teachers first
  *   pnpm library lookup --question "…" [--as teacher.a@cnlu.ac.in]
  *                                             search as that teacher; on a gap, record it, run the trusted-source
@@ -152,7 +152,7 @@ import {
   type MissingWork,
 } from '../src/services/ingest/links.ts';
 import { collectOpinionBatches, planOpinionBatch, submitOpinionBatch } from '../src/services/ingest/batch-opinions.ts';
-import { anthropicPrice } from '../src/services/pricing/index.ts';
+import { anthropicPrice, kanoonCallMicroUsd } from '../src/services/pricing/index.ts';
 import { PROMPTS } from '@nyaai/prompts';
 import { TokenAllowance } from '../src/services/voyage/index.ts';
 import type { IndiaCodeAct } from '../src/services/india-code/index.ts';
@@ -545,7 +545,6 @@ try {
       kanoon: config.INDIAN_KANOON_TOKEN ? kanoonFrom(config, usage) : null,
       indiaCode: indiaCodeFrom(config),
       web: webSearchFrom(config, usage),
-      cacheDays: config.KANOON_CACHE_DAYS,
     });
     if (values.gap) {
       console.log(JSON.stringify(await lookup.run(values.gap, { force: true }), null, 2));
@@ -701,7 +700,8 @@ try {
     console.log(
       `  cited by at least one judgment applying an Article of the Constitution: ${count((w) => w.citedByConstitutional > 0)}; marked "overruled" by a reporter somewhere: ${count((w) => Object.keys(w.treatments).some((t) => t.includes('overrul')))}`,
     );
-    // Measured rates (2026-12-31): Kanoon US$0.006 a request (a search and the document, sometimes a second search);
+    // Kanoon: its price list (services/pricing): one search and one document, and a second search for one case in two
+    // (measured 2026-12-31); at list price, before the non-commercial free credit.
     // Claude by batch per judgment: labels US$6.61 for the step-17 batches over the judgments they covered, opinion
     // check US$0.854 for 2,794 judgments; Voyage tokens from the judgments' own size (about 2.5 characters a token, 7%
     // over in step 17). Cited classics are longer than the average judgment: sizes of held judgments cited at least
@@ -720,7 +720,7 @@ try {
     const chars = Number(size.famous_chars ?? size.all_chars);
     const ratio = chars / avgChars;
     const perCase = {
-      kanoon: 0.006 * 2.5,
+      kanoon: (kanoonCallMicroUsd('search') * 1.5 + kanoonCallMicroUsd('document')) / 1_000_000,
       voyage: (chars / 2.5) * 1.07,
       labels: (6.61 / Number(size.judgments)) * ratio,
       opinions: (0.854 / 2794) * ratio,

@@ -23,6 +23,7 @@ import {
   SearchX,
   FileSearch,
   Scale,
+  Info,
 } from 'lucide-react';
 import type { Role } from '@nyaai/shared';
 import { api, queryKeys } from '@/shared/api/client';
@@ -148,7 +149,13 @@ export function AppShell() {
           })}
         </ul>
         {!collapsed && me.data && (
-          <p className="border-t border-border px-4 py-3 text-xs leading-snug text-muted">{me.data.college.name}</p>
+          <div className="border-t border-border px-4 py-3 text-xs leading-snug text-muted">
+            <p>{me.data.college.name}</p>
+            {/* Sources' credits, some with logos their terms require in a prominent place (Indian Kanoon, 0041). */}
+            <NavLink to="/about" className="mt-1 inline-block hover:text-text hover:underline">
+              About and sources
+            </NavLink>
+          </div>
         )}
       </nav>
 
@@ -185,6 +192,11 @@ export function AppShell() {
                   onSelect: () => setTheme(t.value),
                 };
               }),
+              {
+                label: 'About and sources',
+                icon: <Info className="size-4 text-muted" aria-hidden />,
+                onSelect: () => void navigate('/about'),
+              },
               {
                 label: 'Your data',
                 icon: <ShieldCheck className="size-4 text-muted" aria-hidden />,

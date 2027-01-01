@@ -290,6 +290,7 @@ export async function runResearch(
     subQuestion,
     provisional: s.provisional,
     credit: s.credit ?? null,
+    creditLogo: s.creditLogo ?? null,
     permissionPending: s.permissionPending ?? false,
   }));
   const brief: ResearchBrief = {
