@@ -12,7 +12,7 @@
  *    case (`citesOneOf`), and never otherwise.
  */
 import type { EscrRecord } from './escr.ts';
-import { escrCaseName } from './escr.ts';
+import { escrCaseName, escrPages } from './escr.ts';
 import { caseMatches, casePartyWords, PARTY_NOISE, partyNamedIn, type CaseHit } from './gaps.ts';
 import { parseCitations } from './identifiers.ts';
 import { sameParties } from './same-case.ts';
@@ -92,15 +92,31 @@ export function officialByNumber(c: WantedCase, records: EscrRecord[]): EscrReco
   return first && (!second || first.shared > second.shared) ? first.r : null;
 }
 
+/**
+ * The least text a full judgment has for each page of its official report. Measured 2027-01-02: the library's
+ * judgments have 1,431 characters a page at the 2nd percentile (median 1,999); a Kanoon document holding only the
+ * report's headnote had 407 (Bhajan Lal: 24,809 characters for 61 pages). Below this, a document is a headnote or a
+ * short order in the matter, not the judgment.
+ */
+export const MIN_CHARS_PER_OFFICIAL_PAGE = 700;
+
+/** Whether a text is long enough to be the whole judgment of this official report. */
+export function longEnoughFor(chars: number, official: Pick<EscrRecord, 'path'>): boolean {
+  return chars >= escrPages(official.path) * MIN_CHARS_PER_OFFICIAL_PAGE;
+}
+
 export type KanoonMatch = 'confirmed' | 'candidate';
 
 /**
- * Whether a Kanoon search hit is the case: 'confirmed' (the official report's exact decision date and a party named),
+ * Whether a Kanoon search hit is the case: 'confirmed' (the official report's exact decision date and a party named,
+ * and long enough for the report's pages),
  * 'candidate' (no official date to check: both parties and the year within one, to be confirmed by its own report
  * numbers on download), or null.
  */
 export function kanoonMatch(c: WantedCase, official: EscrRecord | null, hit: CaseHit): KanoonMatch | null {
   if (c.supremeCourt && !/supreme court of india/i.test(hit.docsource ?? '')) return null;
+  // Too short for its official report: the headnote filed as its own document, or an order in the matter.
+  if (official && typeof hit.docsize === 'number' && !longEnoughFor(hit.docsize, official)) return null;
   if (official?.decidedOn) {
     const names = namesAgree(c.name, hit.title) || namesAgree(escrCaseName(official.title), hit.title);
     return hit.publishdate === official.decidedOn && names ? 'confirmed' : null;
@@ -109,6 +125,12 @@ export function kanoonMatch(c: WantedCase, official: EscrRecord | null, hit: Cas
   const want = yearsOf(c)[0] ?? c.year;
   const close = !want || (Number.isFinite(year) && Math.abs(year - want) <= 1);
   return close && caseMatches(c.name, hit.title) ? 'candidate' : null;
+}
+
+/** A party of the case named in the title (its distinctive word), not just some word in common. */
+function strictName(c: WantedCase, official: EscrRecord | null, title: string): boolean {
+  const names = [c.name, ...(official ? [escrCaseName(official.title)] : [])];
+  return names.some((n) => sameParties(n, title) || partyNamedIn(n, title));
 }
 
 /** The best hit: a confirmed one first (the longer document: a later order in the same matter is short). */
@@ -123,6 +145,8 @@ export function pickKanoonMatch<T extends CaseHit>(
     .sort(
       (a, b) =>
         (a.match === 'confirmed' ? 0 : 1) - (b.match === 'confirmed' ? 0 : 1) ||
+        // A party named in full beats one shared word: "Kumar" or "Singh" is in many names decided the same day.
+        (strictName(c, official, a.hit.title) ? 0 : 1) - (strictName(c, official, b.hit.title) ? 0 : 1) ||
         (b.hit.docsize ?? 0) - (a.hit.docsize ?? 0) ||
         a.i - b.i,
     );

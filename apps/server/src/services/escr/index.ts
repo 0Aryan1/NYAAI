@@ -116,10 +116,24 @@ export function createEscr(cfg: EscrConfig): Escr {
   const memo = new Map<number, Promise<EscrRecord[]>>();
 
   async function get(url: string, limit: number): Promise<Uint8Array> {
-    const res = await fetchImpl(url, {
-      signal: AbortSignal.timeout(180_000),
-      headers: { 'user-agent': 'NYAAI-library-loader/0.1' },
-    });
+    // A dropped or stalled connection, or a server error, is tried again after a pause (three tries in all): one
+    // network stall failed seven judgments of a load at the same second (2027-01-02).
+    let res: Response;
+    for (let attempt = 0; ; attempt++) {
+      const last = attempt === 2;
+      try {
+        res = await fetchImpl(url, {
+          signal: AbortSignal.timeout(180_000),
+          headers: { 'user-agent': 'NYAAI-library-loader/0.1' },
+        });
+      } catch (err) {
+        if (last) throw err;
+        await new Promise<void>((r) => setTimeout(r, 3000 * 2 ** attempt));
+        continue;
+      }
+      if (res.ok || last || res.status < 500) break;
+      await new Promise<void>((r) => setTimeout(r, 3000 * 2 ** attempt));
+    }
     if (!res.ok) throw new Error(`The Supreme Court Reports mirror returned HTTP ${res.status}.`);
     const bytes = new Uint8Array(await res.arrayBuffer());
     if (bytes.byteLength > limit) throw new Error('The file is larger than expected.');

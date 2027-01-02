@@ -93,6 +93,8 @@
  *   pnpm library links --match              match every citation again (after a load: cases cited earlier may now
  *                                             be held), free
  *   pnpm library links --missing [--out missing-cases.csv]
+ *   pnpm library cited --from <check file> [--limit n] [--only tid,…] [--dry]   step 19: load the cases a check confirmed (and
+ *                                             candidates that print one of their report numbers); no new search
  *   pnpm library links --missing --check-kanoon [--limit 50] [--out …]   search Indian Kanoon for the first n (searches
  *                                             only, about Rs 0.50 each, at most two a case; nothing downloaded)
  *                                             step 19's list: every cited case the library does not hold, one row a
@@ -212,6 +214,7 @@ const { values } = parseArgs({
     missing: { type: 'boolean' },
     'check-kanoon': { type: 'boolean' },
     live: { type: 'boolean' },
+    from: { type: 'string' },
     out: { type: 'string' },
     report: { type: 'boolean' },
   },
@@ -274,27 +277,27 @@ async function runCli(adapter: string, items: LoadItem[], args: Record<string, u
     { usage, log: (l) => console.log(l), parallel, limits },
   );
   printSummary(s);
-  if (!live && s.counts.done > 0) await printBatchWaiting();
+  if (!live && s.counts.done > 0) await printBatchWaiting(s.runId);
   return s;
 }
 
-/** What a load without --live left for a batch (half price), and the commands that send it. */
-async function printBatchWaiting(): Promise<void> {
+/** What this load (without --live) left for a batch in the judgments it wrote, and the commands that send it. */
+async function printBatchWaiting(runId: string): Promise<void> {
   const r = (
     await library.query<{ paragraphs: number; judgments: number; opinions: number }>(
-      `select (select count(*)::int from chunks c join sources s on s.id = c.source_id
-                where s.type = 'judgment' and s.status <> 'retired' and not s.roles_sampled
-                  and c.kind <> 'headnote' and c.para_role = 'unknown') as paragraphs,
-              (select count(distinct c.source_id)::int from chunks c join sources s on s.id = c.source_id
-                where s.type = 'judgment' and s.status <> 'retired' and not s.roles_sampled
-                  and c.kind <> 'headnote' and c.para_role = 'unknown') as judgments,
-              (select count(*)::int from sources
-                where type = 'judgment' and status <> 'retired' and opinions_check = 'pending') as opinions`,
+      `with mine as (select distinct unnest(source_ids) as id from ingest_run_items where run_id = $1)
+       select (select count(*)::int from chunks c join mine m on m.id = c.source_id
+                where c.kind <> 'headnote' and c.para_role = 'unknown') as paragraphs,
+              (select count(distinct c.source_id)::int from chunks c join mine m on m.id = c.source_id
+                where c.kind <> 'headnote' and c.para_role = 'unknown') as judgments,
+              (select count(*)::int from sources s join mine m on m.id = s.id
+                where s.type = 'judgment' and s.opinions_check = 'pending') as opinions`,
+      [runId],
     )
   ).rows[0]!;
   if (!r.paragraphs && !r.opinions) return;
   console.log(
-    `Waiting for a batch (half price; no Claude was asked live): ${r.paragraphs} "not sure" paragraph(s) in ${r.judgments} judgment(s), ${r.opinions} opinion check(s). Price them: pnpm library relabel --all --estimate and opinions --estimate; send: relabel --all --batch and opinions --batch.`,
+    `This load left for a batch (half price; no Claude was asked live): ${r.paragraphs} "not sure" paragraph(s) in ${r.judgments} judgment(s), ${r.opinions} opinion check(s). Price: pnpm library relabel --all --estimate, opinions --estimate; send: relabel --all --batch, opinions --batch.`,
   );
 }
 
@@ -1190,6 +1193,44 @@ try {
     else {
       const s = await runCli('escr', items, { year, limit: limit ?? null, finish: !!values.finish });
       // Each new judgment's links were written as it loaded; match them (and older citations of it) now.
+      if (s) printMatch(await matchLinks(library));
+    }
+  } else if (command === 'cited') {
+    // Step 19: load the cited cases a two-key check found on Kanoon (`links --missing --check-kanoon`), from its file:
+    // confirmed ones, and candidates that must print one of the case's report numbers. No new search; each Kanoon
+    // document is fetched once. Claude is not asked (unless --live): labels and opinion checks go by batch after.
+    if (!values.from) throw new Error('cited needs --from <check file> (from links --missing --check-kanoon)');
+    const file = path.resolve(process.env.INIT_CWD ?? process.cwd(), values.from);
+    const [head, ...lines] = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean);
+    if (!head?.startsWith('rank,our_name,our_year,outcome,') || !head.endsWith(',report_numbers'))
+      throw new Error(`${file} is not a check file from links --missing --check-kanoon`);
+    const cellsOf = (line: string) => [...line.matchAll(/"((?:[^"]|"")*)"/g)].map((m) => m[1]!.replace(/""/g, '"'));
+    const sc = (ids: string[]) => ids.some((i) => /^(?:scr|scc|neutral):/.test(i) || /^air:\d{4}-sc-/.test(i));
+    const items = lines
+      .map(cellsOf)
+      .filter((r) => r[3] === 'confirmed' || r[3] === 'candidate')
+      // --only <tid,…>: just these Kanoon documents of the file (a second try at a few).
+      .filter((r) => !values.only || values.only.split(',').includes(/\/doc\/(\d+)\//.exec(r[6]!)?.[1] ?? ''))
+      .slice(0, values.limit ? Number(values.limit) : undefined)
+      .map((r) => {
+        const tid = Number(/\/doc\/(\d+)\//.exec(r[6]!)?.[1]);
+        const ids = r[11]!.split(' ').filter(Boolean);
+        const year = Number(/(\d{4}) INSC/.exec(r[8]!)?.[1] ?? /\[(\d{4})\]/.exec(r[8]!)?.[1]);
+        return {
+          key: `kanoon:${tid}`,
+          input: {
+            tid,
+            name: r[1]!,
+            ids,
+            supremeCourt: sc(ids),
+            confirmed: r[3] === 'confirmed',
+            official: r[8] && year ? { citation: r[8], year } : null,
+          },
+        };
+      });
+    if (values.dry) await dryCli('cited', items);
+    else {
+      const s = await runCli('cited', items, { from: path.basename(file), limit: values.limit ?? null });
       if (s) printMatch(await matchLinks(library));
     }
   } else if (command === 'runs') {

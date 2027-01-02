@@ -12,6 +12,7 @@ import {
   casePartyWords,
   citesOneOf,
   identifyCourt,
+  reportKeys,
   kanoonToJudgment,
   splitJudgment,
   type HeldCase,
@@ -50,6 +51,20 @@ export class NotTheCitedCaseError extends Error {
       `Kanoon document ${tid} does not carry the case's report numbers (it prints: ${printed.join('; ') || 'none'}); not loaded.`,
     );
     this.name = 'NotTheCitedCaseError';
+  }
+}
+
+/** The downloaded document is too short to be the whole judgment (a headnote or an order in the matter). */
+export class IncompleteJudgmentError extends Error {
+  constructor(
+    readonly tid: number,
+    readonly chars: number,
+    readonly minChars: number,
+  ) {
+    super(
+      `Kanoon document ${tid} has ${chars} characters, under the ${minChars} its official report needs; not loaded.`,
+    );
+    this.name = 'IncompleteJudgmentError';
   }
 }
 
@@ -131,8 +146,13 @@ export async function ingestKanoonJudgment(
   opts: {
     knownName?: string;
     nameVerified?: boolean;
-    /** Load it only if one of its own report numbers is one of these (a cited case found by name and year only). */
-    mustCite?: { ids: string[]; supremeCourt: boolean };
+    /**
+     * Load it only if one of its own report numbers is one of these. `unlessNone`: a document that prints no report
+     * number at all passes (a case confirmed by its official report's date); one that prints others does not.
+     */
+    mustCite?: { ids: string[]; supremeCourt: boolean; unlessNone?: boolean };
+    /** Load it only if its text is at least this long (from its official report's pages: `longEnoughFor`). */
+    minChars?: number;
   } = {},
 ): Promise<KanoonIngestResult> {
   const { library } = deps;
@@ -146,8 +166,17 @@ export async function ingestKanoonJudgment(
   const doc = await deps.kanoon.doc(tid);
   const input = kanoonToJudgment(doc);
   // Checked before anything is kept: a document that is not the case leaves no trace.
-  if (opts.mustCite && !citesOneOf(input.citations, opts.mustCite.ids, opts.mustCite.supremeCourt))
-    throw new NotTheCitedCaseError(tid, input.citations);
+  if (opts.mustCite) {
+    const { ids, supremeCourt, unlessNone } = opts.mustCite;
+    const printsNone = !reportKeys(input.citations.join('; '), supremeCourt).length;
+    if (!(unlessNone && printsNone) && !citesOneOf(input.citations, ids, supremeCourt))
+      throw new NotTheCitedCaseError(tid, input.citations);
+  }
+  if (opts.minChars) {
+    // The judgment's own text: the headnote (the reporter's summary) does not count.
+    const chars = input.blocks.reduce((n, b) => n + b.text.length, 0);
+    if (chars < opts.minChars) throw new IncompleteJudgmentError(tid, chars, opts.minChars);
+  }
   const raw = JSON.stringify(doc);
   const hash = sha256(doc.doc);
   const key = `sources/indian_kanoon/${hash}.json`;

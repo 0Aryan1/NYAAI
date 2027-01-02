@@ -18,7 +18,12 @@ import { parseConfig } from '../../src/config.ts';
 import type { IndiaCode, IndiaCodeAct } from '../../src/services/india-code/index.ts';
 import type { Kanoon } from '../../src/services/kanoon/index.ts';
 import { createGapLookup, recordGap, searchWithLookup, type LookupDeps } from '../../src/services/lookup/index.ts';
-import { AlreadyHeldError, NotTheCitedCaseError, ingestKanoonJudgment } from '../../src/services/ingest/kanoon.ts';
+import {
+  AlreadyHeldError,
+  IncompleteJudgmentError,
+  NotTheCitedCaseError,
+  ingestKanoonJudgment,
+} from '../../src/services/ingest/kanoon.ts';
 import { keepReplacedCopy } from '../../src/services/ingest/judgment-pdf.ts';
 import { createStorage } from '../../src/services/storage/index.ts';
 import { noUsage } from '../../src/services/usage/index.ts';
@@ -478,5 +483,29 @@ describe.skipIf(!up)('library gaps and trusted-source lookup (integration)', () 
     ).rejects.toBeInstanceOf(NotTheCitedCaseError);
     const kept = await owner.query('select 1 from sources where url = $1', [`https://indiankanoon.org/doc/${other}/`]);
     expect(kept.rowCount).toBe(0);
+  });
+
+  it('a document too short for its official report is not loaded (a headnote filed on its own)', async () => {
+    const other = tid + 2;
+    await expect(
+      ingestKanoonJudgment(other, { ...deps, kanoon: fakeKanoon, storage: deps.storage }, { minChars: 100_000 }),
+    ).rejects.toBeInstanceOf(IncompleteJudgmentError);
+    const kept = await owner.query('select 1 from sources where url = $1', [`https://indiankanoon.org/doc/${other}/`]);
+    expect(kept.rowCount).toBe(0);
+  });
+
+  it('a confirmed case may print no report number, but never only other ones', async () => {
+    // The fake document prints no report number: a confirmed case (unlessNone) passes, a candidate does not.
+    const must = { ids: ['scr:1890-1-1'], supremeCourt: true };
+    const a = tid + 3;
+    await expect(
+      ingestKanoonJudgment(a, { ...deps, kanoon: fakeKanoon, storage: deps.storage }, { mustCite: must }),
+    ).rejects.toBeInstanceOf(NotTheCitedCaseError);
+    const r = await ingestKanoonJudgment(
+      a,
+      { ...deps, kanoon: fakeKanoon, storage: deps.storage },
+      { mustCite: { ...must, unlessNone: true } },
+    ).catch((e: unknown) => e);
+    expect(r).not.toBeInstanceOf(NotTheCitedCaseError);
   });
 });

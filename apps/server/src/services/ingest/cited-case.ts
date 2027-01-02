@@ -46,6 +46,8 @@ export function searchesFor(c: WantedCase, official: EscrRecord | null): string[
 export async function findCitedCase(
   c: WantedCase,
   deps: { kanoon: Kanoon; escr: Escr | null },
+  /** Kanoon documents already found not to be the case (too short, other report numbers). */
+  exclude: number[] = [],
 ): Promise<CitedCaseFind> {
   const escr = deps.escr;
   const years = c.supremeCourt && escr ? yearsOf(c) : [];
@@ -58,7 +60,7 @@ export async function findCitedCase(
   let candidate: { hit: KanoonHit; match: KanoonMatch } | null = null;
   for (const q of searchesFor(c, official).slice(0, MAX_SEARCHES)) {
     searches++;
-    const hits = await deps.kanoon.search(q, { doctypes });
+    const hits = (await deps.kanoon.search(q, { doctypes })).filter((h) => !exclude.includes(h.tid));
     if (!seen.length) seen = hits.slice(0, 3).map((h) => h.title);
     const best = pickKanoonMatch(c, official, hits);
     if (best?.match === 'confirmed') return { outcome: 'confirmed', hit: best.hit, official, searches, seen: [] };

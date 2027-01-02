@@ -5,6 +5,7 @@ import {
   dateSearchWords,
   kanoonDate,
   kanoonMatch,
+  longEnoughFor,
   officialByNumber,
   pickKanoonMatch,
   yearsOf,
@@ -48,7 +49,7 @@ const thakurRecord = record(
   '[2008] 4 S.C.R. 1',
   '2008 INSC 473',
   '2008-04-10',
-  '2008_4_1_560',
+  '2008_4_1_120',
 );
 
 describe('finding a cited case with two keys', () => {
@@ -235,6 +236,50 @@ describe('finding a cited case with two keys', () => {
         'T.M.A. PAL FOUNDATION AND ORS. versus STATE OF KARNATAKA',
       ]),
     ).toEqual(['tma', 'karnataka', 'pai', 'foundation']);
+  });
+
+  it("a document too short for its official report's pages is not the judgment (a headnote filed on its own)", () => {
+    // Bhajan Lal (2027-01-02): Kanoon's document 1033637 held only the headnote, 33,568 characters for 61 pages.
+    const bhajan: WantedCase = {
+      name: 'State of Haryana v. Bhajan Lal',
+      year: 1990,
+      ids: ['scr:1990-supp3-259'],
+      supremeCourt: true,
+    };
+    const r = record(
+      'STATE OF HARYANA AND ORS versus CH. BHAJAN LAL AND ORS',
+      '[1990] SUPP. 3 S.C.R. 259',
+      '1990 INSC 363',
+      '1990-11-21',
+      'S_1990_3_259_319',
+    );
+    const title = 'State Of Haryana And Ors vs Ch. Bhajan Lal And Ors on 21 November, 1990';
+    expect(longEnoughFor(24_809, r)).toBe(false);
+    expect(longEnoughFor(150_000, r)).toBe(true);
+    expect(kanoonMatch(bhajan, r, hit(title, '1990-11-21', sc, 33_568))).toBeNull();
+    expect(kanoonMatch(bhajan, r, hit(title, '1990-11-21', sc, 190_000))).toBe('confirmed');
+  });
+
+  it('on one date, a party named in full beats one common word ("Kumar")', () => {
+    // 2027-01-02: Pradeep Kumar v. State of Haryana was loaded for Arnesh Kumar v. State of Bihar (same day).
+    const arnesh: WantedCase = {
+      name: 'Arnesh Kumar v. State of Bihar',
+      year: 2014,
+      ids: ['scc:2014-8-273'],
+      supremeCourt: true,
+    };
+    const r = record(
+      'ARNESH KUMAR versus STATE OF BIHAR & ANR.',
+      '[2014] 8 S.C.R. 128',
+      '2014 INSC 463',
+      '2014-07-02',
+      '2014_8_128_150',
+    );
+    const hits = [
+      hit('Pradeep Kumar vs State Of Haryana on 2 July, 2014', '2014-07-02', sc, 40_000),
+      hit('Arnesh Kumar vs State Of Bihar & Anr on 2 July, 2014', '2014-07-02', sc, 39_000),
+    ];
+    expect(pickKanoonMatch(arnesh, r, hits)?.hit.title).toMatch(/^Arnesh/);
   });
 
   it("writes dates as Kanoon's search filter reads them", () => {

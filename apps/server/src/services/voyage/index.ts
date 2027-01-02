@@ -102,12 +102,20 @@ export function createVoyage(cfg: VoyageConfig, usage: UsageSink): Voyage {
   async function post<T>(path: string, body: unknown): Promise<T> {
     let lastError: VoyageError | null = null;
     for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-      const res = await doFetch(`${base}${path}`, {
-        method: 'POST',
-        headers: { authorization: `Bearer ${cfg.apiKey}`, 'content-type': 'application/json' },
-        body: JSON.stringify(body),
-        signal: AbortSignal.timeout(60_000),
-      });
+      let res: Response;
+      try {
+        res = await doFetch(`${base}${path}`, {
+          method: 'POST',
+          headers: { authorization: `Bearer ${cfg.apiKey}`, 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+          signal: AbortSignal.timeout(60_000),
+        });
+      } catch (err) {
+        // A dropped or stalled connection: nothing was answered (or billed to us as an answer), so ask again.
+        lastError = new VoyageError(`Voyage ${path} failed: ${(err as Error).message}`, 0);
+        await sleep(1000 * 2 ** attempt);
+        continue;
+      }
       if (res.ok) return (await res.json()) as T;
       const text = await res.text().catch(() => '');
       lastError = new VoyageError(`Voyage ${path} failed: HTTP ${res.status} ${text.slice(0, 200)}`, res.status);

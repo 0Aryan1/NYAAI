@@ -11,8 +11,11 @@ import { z } from 'zod';
 import {
   caseMatches,
   checkEscrRecord,
+  escrPages,
   escrTitle,
   kanoonToJudgment,
+  longEnoughFor,
+  MIN_CHARS_PER_OFFICIAL_PAGE,
   parseCitations,
   pdfToJudgment,
   pickAct,
@@ -47,7 +50,15 @@ import { pdfIsScanned, pdfLines } from '../src/services/ingest/extract.ts';
 import { loadJudgmentPdf, type JudgmentPdfResult } from '../src/services/ingest/judgment-pdf.ts';
 import { buildLinks } from '../src/services/ingest/links.ts';
 import { finishSource, relabelSource } from '../src/services/ingest/finish.ts';
-import { AlreadyHeldError, ingestKanoonJudgment } from '../src/services/ingest/kanoon.ts';
+import {
+  AlreadyHeldError,
+  heldLinks,
+  IncompleteJudgmentError,
+  ingestKanoonJudgment,
+  kanoonUrl,
+  NotTheCitedCaseError,
+} from '../src/services/ingest/kanoon.ts';
+import { findCitedCase } from '../src/services/ingest/cited-case.ts';
 import { loadIndiaCodeAct } from '../src/services/ingest/india-code.ts';
 import { ingestSource } from '../src/services/ingest/source.ts';
 import { submitLabelBatch } from '../src/services/ingest/batch-label.ts';
@@ -60,7 +71,19 @@ export const PackAct = z.object({
   units: z.array(z.string()).default([]),
   note: z.string().optional(),
 });
-export const PackCase = z.object({
+export /** A cited case found on Kanoon by the two-key check (step 19, `links --missing --check-kanoon`). */
+const CitedCase = z.object({
+  tid: z.number().int().positive(),
+  name: z.string(),
+  ids: z.array(z.string()),
+  supremeCourt: z.boolean(),
+  /** Confirmed on the official report's date; a candidate (false) is loaded only if it prints one of `ids`. */
+  confirmed: z.boolean(),
+  /** The official report the check found: its printed citation and the year to look it up in. */
+  official: z.object({ citation: z.string(), year: z.number().int() }).nullable(),
+});
+
+const PackCase = z.object({
   name: z.string(),
   year: z.number().int().nullable().default(null),
   court: z.enum(['SC', 'any']).default('SC'),
@@ -421,6 +444,17 @@ export function loadAdapters(
      * citations in its paragraphs, matched to held judgments by two keys; the Articles and Acts it applies. Free: the
      * PDF is read again from storage.
      */
+    /**
+     * Step 19: a cited case the two-key check found on Kanoon, loaded by its Kanoon document (no new search). Its
+     * official report, when the check found one: typeset, it is loaded instead (the better text); a scan is kept
+     * beside the Kanoon text as the check on its words. Held already (its official copy's link) → skipped. A
+     * candidate is kept only if its own report numbers include one of the case's. Links are written as it loads.
+     */
+    cited: def({
+      version: '1',
+      handler: async (input: z.infer<typeof CitedCase>, ctx) => citedCase(CitedCase.parse(input), ctx),
+    }),
+
     links: def({
       version: '1',
       handler: async ({ sourceId }: { sourceId: string }, ctx) => {
@@ -660,6 +694,125 @@ export function loadAdapters(
       sourceIds: [r.sourceId],
       detail: `${r.units} sections ${r.sourceId}${missing} (${secs(t)})`,
     };
+  }
+
+  async function citedCase(c: z.infer<typeof CitedCase>, ctx: ItemContext): Promise<ItemResult> {
+    const record = c.official
+      ? ((await escr.candidates(c.official.year)).find(
+          (r) => [r.citation, r.neutralCitation].filter(Boolean).join('; ') === c.official!.citation,
+        ) ?? null)
+      : null;
+    // Loaded by an earlier run: a copy too short for its official report (a headnote, loaded before the length check
+    // existed) is replaced below; otherwise what the earlier run did not finish is finished (a stop mid-way, such as
+    // a network stall, leaves a judgment not yet indexed, or without its official copy), and nothing is fetched again.
+    const mine = (
+      await library.query<{ id: string; status: string; chars: number; copies: number }>(
+        `select s.id, s.status::text as status,
+                coalesce((select sum(length(text)) from chunks where source_id = s.id and kind <> 'headnote'), 0)::int as chars,
+                (select count(*)::int from source_copies where source_id = s.id) as copies
+           from sources s where s.url = $1 and s.status <> 'retired'`,
+        [kanoonUrl(c.tid)],
+      )
+    ).rows[0];
+    // Its official copy held by another judgment: held already (the copy a short one carries does not count).
+    if (record) {
+      const url = escr.url(record);
+      const held = (await heldLinks(library, [url])).get(url);
+      if (held && held !== mine?.id)
+        return { outcome: 'already_held', skipped: true, detail: `its official copy is held as ${held}` };
+    }
+    if (mine && !(record && !longEnoughFor(mine.chars, record))) {
+      const todo = [
+        mine.status === 'processing' ? 'index' : null,
+        record && !mine.copies ? 'official copy' : null,
+      ].filter(Boolean);
+      if (!todo.length) return { outcome: 'already_held', skipped: true, detail: `loaded already as ${mine.id}` };
+      if (opts.dry) return { outcome: 'found', detail: `held as ${mine.id}; to finish: ${todo.join(', ')}` };
+      const parts: string[] = [];
+      if (mine.status === 'processing') {
+        const f = await finishSource(mine.id, depsFor(ctx.usage));
+        parts.push(`finished (${f.embedded} paragraphs indexed)`);
+      }
+      if (record && !mine.copies) parts.push(describePdf(await loadOfficial(ctx, record, c.name, mine.id)));
+      await buildLinks(mine.id, { library, storage }, { runId: ctx.runId });
+      return { outcome: 'finished', sourceIds: [mine.id], detail: parts.join('; ') };
+    }
+    let scan: EscrRecord | null = null;
+    if (record) {
+      if (!(await pdfIsScanned((await escr.pdf(record)).bytes))) {
+        const t = Date.now();
+        const r = await loadOfficial(ctx, record, c.name, null);
+        const id = pdfSource(r);
+        if (id) await buildLinks(id, { library, storage }, { runId: ctx.runId });
+        return { outcome: pdfOutcome(r), sourceIds: id ? [id] : [], detail: `${describePdf(r)} (${secs(t)})` };
+      }
+      scan = record;
+    }
+    const t = Date.now();
+    const kanoon = kanoonFrom(config, ctx.usage);
+    // As long as its official report needs: a shorter document is a headnote filed on its own, or an order.
+    const minChars = record ? escrPages(record.path) * MIN_CHARS_PER_OFFICIAL_PAGE : undefined;
+    const load = (tid: number) =>
+      ingestKanoonJudgment(
+        tid,
+        { ...depsFor(ctx.usage), kanoon, storage },
+        {
+          knownName: c.name,
+          nameVerified: true,
+          minChars,
+          // Its own report numbers must include one of the case's: always for a candidate; for a confirmed one
+          // whenever it prints any (a shared common word such as "Kumar" once confirmed the wrong case of the day).
+          mustCite: { ids: c.ids, supremeCourt: c.supremeCourt, unlessNone: c.confirmed },
+        },
+      );
+    let r;
+    let note = '';
+    try {
+      try {
+        r = await load(c.tid);
+      } catch (err) {
+        if (!(err instanceof IncompleteJudgmentError || err instanceof NotTheCitedCaseError)) throw err;
+        // A copy of this document loaded before these checks existed is set aside (retired, not deleted).
+        await library.query("update sources set status = 'retired' where url = $1 and status <> 'retired'", [
+          kanoonUrl(c.tid),
+        ]);
+        // The judgment may be another Kanoon document of the same name and date: look once more, without this one.
+        const again = await findCitedCase(
+          { name: c.name, year: record ? Number(record.year) : null, ids: c.ids, supremeCourt: c.supremeCourt },
+          { kanoon, escr },
+          [c.tid],
+        );
+        if (again.outcome !== 'confirmed' || !again.hit) {
+          // Kanoon holds no full copy: the official scan becomes the text (reading errors, so held for the editor:
+          // the library's rule when a scan is the only copy), rather than no judgment or half of one.
+          if (record && err instanceof IncompleteJudgmentError) {
+            const o = await loadOfficial(ctx, record, c.name, null);
+            const id = pdfSource(o);
+            if (id) await buildLinks(id, { library, storage }, { runId: ctx.runId });
+            return {
+              outcome: pdfOutcome(o),
+              sourceIds: id ? [id] : [],
+              detail: `${err.message} No full copy on Kanoon; loaded the official report instead: ${describePdf(o)}`,
+            };
+          }
+          const outcome = err instanceof IncompleteJudgmentError ? 'kanoon_incomplete' : 'not_the_case';
+          return { outcome, skipped: true, detail: `${err.message} No other copy found on Kanoon.` };
+        }
+        note = `; document ${c.tid} was not it (${err instanceof IncompleteJudgmentError ? 'too short' : 'other report numbers'}), so ${again.hit.tid} was found and loaded`;
+        r = await load(again.hit.tid);
+      }
+    } catch (err) {
+      if (err instanceof AlreadyHeldError)
+        return { outcome: 'already_held', skipped: true, detail: `already in the library as ${err.sourceId}` };
+      if (err instanceof NotTheCitedCaseError) return { outcome: 'not_the_case', skipped: true, detail: err.message };
+      if (err instanceof IncompleteJudgmentError)
+        return { outcome: 'kanoon_incomplete', skipped: true, detail: err.message };
+      throw err;
+    }
+    let detail = `${r.caseName}, ${r.paragraphs} paragraphs (${secs(t)})${note}`;
+    if (scan) detail += `; ${describePdf(await loadOfficial(ctx, scan, r.caseName, r.sourceId))}`;
+    await buildLinks(r.sourceId, { library, storage }, { runId: ctx.runId });
+    return { outcome: 'loaded', sourceIds: [r.sourceId], detail };
   }
 
   async function packCase(c: z.infer<typeof PackCase>, ctx: ItemContext): Promise<ItemResult> {
